@@ -449,7 +449,13 @@ const STANDEE_SIZE = { w: 520, h: 420 };            // 立ち絵の枠の大き�
 const STANDEE_SIZE_PORTRAIT = { w: 516, h: 300 };   // 立ち絵の枠の大きさ（縦画面。px）
 const STANDEE_GAP = 12;                             // 立ち絵と、その下の欄とのすき間（px）
 // 立ち絵の画像のパス（味方は役、敵は種類ごと。空なら仮の枠を出す）。例：breaker: "img/houshu.png"
-const STANDEE_IMAGES = { breaker: "", guard: "", support: "", U: "", P: "" };
+const STANDEE_IMAGES = {
+  breaker: "images/breaker.svg",   // 砲手（仮の絵。本番の絵ができたら同じ名前で差し替える）
+  guard: "images/guard.svg",       // 盾役
+  support: "images/support.svg",   // 薬師
+  U: "images/U.svg",               // 敵（ユニット狙い）
+  P: "images/P.svg",               // 敵（パラボラ狙い）
+};
 const END_BTN_SIZE = { w: 140, h: 60 };     // ターン終了ボタンの大きさ（横画面。UI_SCALE倍する前。高さはパラボラ置き場のほうが高ければそちらにそろえる）
 const END_BTN_GAP = 16;                     // ターン終了ボタンと、敵の欄・パラボラ置き場とのすき間（px）
 const GUIDE_POS = { y: 96 };                // チュートリアルの指示文（上端から。横は真ん中）
