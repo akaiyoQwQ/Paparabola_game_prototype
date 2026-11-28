@@ -213,7 +213,7 @@ const BASE_HP = 10;                    // 敵拠点の耐久（本番ステー�
 const PARABOLA_MAX = 3;              // 同時に置けるパラボラの上限（本番ステージの値。ステージごとの値は STAGE_DEFS）
 const PARABOLA_HP = 3;               // パラボラの耐久
 const PARABOLA_CHARGE_PER_TURN = 1;  // パラボラ1個が、ターンの始まりに範囲の中の味方一人ひとりへ渡す量
-const PARABOLA_SUPPLY_RANGE = 2;
+const PARABOLA_SUPPLY_RANGE = 1;
 // パラボラから広がる補給の輪（角丸の四角。範囲の四角の端まで広がって消える。ずっとくり返す）
 const SUPPLY_PULSE_LIFE_MS = 3000;       // 1つの輪が出てから、範囲の端まで広がって消えるまでの時間（寿命）
 const SUPPLY_PULSE_INTERVAL_MS = 3000;   // 次の輪が出るまでの間（頻度）。寿命より短いと輪が重なる
@@ -330,8 +330,8 @@ const OFF_BOARD = { x: -99, y: -99 };          // 使わない拠点を置く盤
 // 手順: place（パラボラを置く）→ move（光るマスへ動かす）→ wait（待機。自動で敵のターン）
 //       → 敵が近づく → エネルギーが届く → smallBtn（ビビームを押す）→ target → confirm → clear
 const TUTORIAL2_MAP = [                         // 配置（MAP_CHARS / MAP_UNIT_CHARS の文字。敵拠点はなし）
-  "..u.....",
   "........",
+  "..u.....",
   "........",
   "........",
   "........",
@@ -340,7 +340,7 @@ const TUTORIAL2_MAP = [                         // 配置（MAP_CHARS / MAP_UNIT
   "H.......",
 ];
 const TUTORIAL2_PARABOLA_POS = { x: 2, y: 6 }; // パラボラを置かせるマス
-const TUTORIAL2_MOVE_POS = { x: 2, y: 4 };     // 動かすマス（敵が2マス先まで来て、ビビームが届く位置）
+const TUTORIAL2_MOVE_POS = { x: 2, y: 5 };     // 動かすマス（パラボラの隣で補給が届き、敵のターンのあと敵が2マス先まで来てビビームが届く位置）
 const TUTORIAL2_ENEMY_HP = BIBEAM_DAMAGE;       // チュートリアル2の敵の耐久（ビビーム1発で倒せるように、ビビームの威力と結んでおく）
 
 // ----- エネルギーが届く演出（味方のターンの始まり） -----
