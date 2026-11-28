@@ -1,0 +1,4767 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>パラボラタクティクス（プロトタイプ）</title>
+<style>
+  html, body { margin: 0; height: 100%; background: var(--letterbox); color: #e8e8ee; font-family: sans-serif; overflow: hidden; }
+  button { background: #2b3042; color: #e8e8ee; border: calc(1px * var(--ui)) solid #555b72; border-radius: calc(6px * var(--ui)); padding: calc(7px * var(--ui)) calc(12px * var(--ui)); cursor: pointer; font-size: calc(14px * var(--ui)); }
+  button:disabled { opacity: .35; cursor: default; }
+  button.on { background: #3d5bb5; border-color: #8aa4ff; }
+  @keyframes guidePulse { 0%,100% { box-shadow: 0 0 0 0 rgba(95,216,255,0.9); } 50% { box-shadow: 0 0 0 calc(6px * var(--ui)) rgba(95,216,255,0.2); } }
+  button.guideOn { border-color: #5fd8ff; animation: guidePulse var(--guide-pulse) ease-in-out infinite; }
+
+  /* ===== ゲーム画面の枠 ===== */
+  /* 画面はいつも1920×1080の1枚。JSが --screen-scale を入れて、ウィンドウに収まる大きさに縮める（縦横の比率はそのまま） */
+  /* 上にコンセプトの文の場所（--concept-outside）を空けて、その下の残りの真ん中に置く */
+  #game { position: absolute; left: 50%; top: calc(50% + var(--concept-outside) / 2); width: var(--screen-w); height: var(--screen-h); box-sizing: border-box;
+          transform: translate(-50%, -50%) scale(var(--screen-scale)); transform-origin: center center; overflow: hidden;
+          background: var(--screen-bg); box-shadow: 0 0 0 var(--screen-frame-w) var(--screen-frame-color); }
+  /* フィールドは画面いっぱい。欄はその上に重ねる */
+  #stage { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
+  .panel { background: rgba(20,22,30,var(--overlay-alpha)); border-radius: calc(8px * var(--ui)); }
+  #hud { position: absolute; z-index: 5; box-sizing: border-box; display: flex; flex-wrap: wrap; align-items: center; gap: calc(10px * var(--ui)); padding: calc(8px * var(--ui)) calc(12px * var(--ui)); font-size: calc(14px * var(--ui)); }
+  #topRight { position: absolute; z-index: 5; display: flex; align-items: flex-start; gap: calc(8px * var(--ui)); }
+  #minimapBox { padding: calc(6px * var(--ui)); }
+  .side { position: absolute; z-index: 5; width: var(--panel-w); display: flex; flex-direction: column; justify-content: flex-end; gap: calc(8px * var(--ui)); pointer-events: none; }
+  .side > * { pointer-events: auto; }
+  #tray { position: absolute; z-index: 5; left: 50%; transform: translateX(-50%); }
+  /* コンセプトの文（開発者向け。ゲーム画面の枠の外、すぐ上に出す。大きさはウィンドウ上のpxで、画面の倍率はかけない） */
+  #conceptOutside { position: fixed; left: 0; right: 0; height: var(--concept-outside); display: flex; align-items: center; justify-content: center;
+                    font-weight: bold; letter-spacing: 0.08em; font-size: var(--concept-font); white-space: nowrap; overflow: hidden; pointer-events: none;
+                    background: linear-gradient(90deg, var(--concept-from), var(--concept-to)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  /* パラボラ置き場（盤面のすぐ下） */
+  #tray { display: flex; align-items: center; gap: calc(10px * var(--ui)); padding: calc(8px * var(--ui)) calc(10px * var(--ui)); overflow: hidden; }
+  #tray .label { font-size: calc(13px * var(--ui)); color: #9aa0b4; white-space: nowrap; }
+  #tray .icon { width: var(--tray-icon); height: var(--tray-icon); border-radius: calc(8px * var(--ui)); border: calc(1px * var(--ui)) solid #5fa8c8; background: #22394a;
+                display: flex; align-items: center; justify-content: center; color: #7fd6ff; font-size: calc(26px * var(--ui)); cursor: grab; touch-action: none; user-select: none; }
+  #tray .icon.off { opacity: .35; cursor: default; }
+  #tray .icon.picked { outline: calc(2px * var(--ui)) solid #7fd6ff; }
+  #tray .note { font-size: calc(12px * var(--ui)); color: #9aa0b4; }
+  #tray.waiting { animation: guidePulse var(--guide-pulse) ease-in-out infinite; }
+  /* できることがなくなったときのターン終了ボタン（色と周期はJSの定数から入れる） */
+  @keyframes endPulse { 0%,100% { box-shadow: 0 0 0 0 rgba(var(--end-glow-rgb),0.9); } 50% { box-shadow: 0 0 0 calc(6px * var(--ui)) rgba(var(--end-glow-rgb),0.2); } }
+  #btnEnd.endGlow { border-color: rgb(var(--end-glow-rgb)); color: #e8f8ff; animation: endPulse var(--end-glow-period) ease-in-out infinite; }
+  #tray.waiting .note { color: #e8f8ff; font-weight: bold; }
+  #dragGhost { position: fixed; left: 0; top: 0; display: none; pointer-events: none; z-index: 50; width: var(--ghost-size); height: var(--ghost-size);
+               border-radius: 50%; background: rgba(34,57,74,.9); color: #7fd6ff; font-size: calc(30px * var(--ui) * var(--screen-scale)); align-items: center; justify-content: center;
+               transform: translate(-50%, -50%); }
+  #hudTurn { font-weight: bold; white-space: nowrap; }
+  #hudPhase { padding: calc(2px * var(--ui)) calc(8px * var(--ui)); border-radius: calc(4px * var(--ui)); white-space: nowrap; font-size: calc(13px * var(--ui)); }
+  #hudGauge { flex: 1; display: flex; align-items: center; gap: calc(6px * var(--ui)); min-width: calc(80px * var(--ui)); }
+  .mark { position: absolute; top: 0; bottom: 0; width: calc(2px * var(--ui)); background: rgba(255,255,255,.6); }
+  #hudSpawn { color: #ff9a9a; white-space: nowrap; font-size: calc(13px * var(--ui)); }
+  #btnMenu { padding: calc(4px * var(--ui)) calc(10px * var(--ui)); }
+  .dish { color: #7fd6ff; font-size: calc(16px * var(--ui)); }
+  /* 立ち絵の枠（大きさと色はJSの定数から入れる。絵がないときは仮の枠に名前を出す） */
+  .standee { display: none; position: absolute; z-index: 4; pointer-events: none; box-sizing: border-box; width: var(--standee-w); height: var(--standee-h);
+             border-radius: calc(8px * var(--ui)); overflow: hidden; align-items: center; justify-content: center; flex-direction: column; }
+  .standee.placeholder { border: calc(2px * var(--ui)) dashed rgba(255,255,255,.5); }
+  .standee img { width: 100%; height: 100%; object-fit: contain; object-position: bottom; }
+  .standee .sName { font-size: calc(30px * var(--ui)); font-weight: bold; }
+  .standee .sNote { font-size: calc(13px * var(--ui)); color: rgba(255,255,255,.7); }
+  #btnEnd { position: absolute; z-index: 5; box-sizing: border-box; font-size: calc(15px * var(--ui)); }
+  .info { border-radius: calc(8px * var(--ui)); padding: calc(8px * var(--ui)) calc(10px * var(--ui)); font-size: calc(13px * var(--ui)); line-height: 1.6; min-height: calc(60px * var(--ui)); }
+  .info .name { font-size: calc(15px * var(--ui)); font-weight: bold; }
+  .info .hint { color: #9aa0b4; }
+  .info .bar { position: relative; height: calc(6px * var(--ui)); background: rgba(0,0,0,.6); border-radius: calc(3px * var(--ui)); overflow: hidden; margin: calc(2px * var(--ui)) 0 calc(4px * var(--ui)); }
+  .info .bar div { height: 100%; background: #e8e8ee; }
+  #infoAlly { background: rgba(25,50,100,var(--overlay-alpha)); border: calc(1px * var(--ui)) solid rgba(110,160,240,.5); }
+  #minimapBox .label { font-size: calc(11px * var(--ui)); color: #9aa0b4; margin-bottom: calc(4px * var(--ui)); }
+  #minimap { display: block; border-radius: calc(4px * var(--ui)); touch-action: none; cursor: pointer; }
+  #infoEnemy { background: rgba(100,25,35,var(--overlay-alpha)); border: calc(1px * var(--ui)) solid rgba(240,110,120,.5); }
+
+  /* ===== 盤面とその上に重ねるもの ===== */
+  canvas { background: #2a2d38; touch-action: none; display: block; }
+  #cmdMenu { display: none; position: absolute; z-index: 6; left: 0; top: 0; width: var(--cmd-menu-w); box-sizing: border-box; background: rgba(20,22,30,var(--overlay-alpha)); border: calc(1px * var(--ui)) solid #555b72; border-radius: calc(8px * var(--ui)); padding: calc(4px * var(--ui)); }
+  #cmdMenu .title { padding: calc(4px * var(--ui)) calc(8px * var(--ui)); font-size: calc(13px * var(--ui)); font-weight: bold; border-bottom: calc(1px * var(--ui)) solid #3a3f52; margin-bottom: calc(2px * var(--ui)); }
+  #cmdMenu button { display: block; width: 100%; text-align: left; margin: calc(2px * var(--ui)) 0; border: none; background: transparent; padding: calc(5px * var(--ui)) calc(8px * var(--ui)); }
+  #cmdMenu button:not(:disabled):hover { background: #2f3a5c; }
+  #cmdMenu .cost { float: right; color: #f0b23a; }
+  #cmdMenu .desc { display: block; font-size: calc(11px * var(--ui)); color: #9aa0b4; }
+  #banner { position: absolute; left: 0; right: 0; top: 40%; z-index: 8; pointer-events: none; text-align: center; font-size: calc(26px * var(--ui)); font-weight: bold;
+            padding: calc(10px * var(--ui)) 0; opacity: 0; }
+  @keyframes bannerPass { 0% { opacity: 0; transform: translateX(-30%); } 20%,80% { opacity: 1; transform: translateX(0); } 100% { opacity: 0; transform: translateX(30%); } }
+  #banner.show { animation: bannerPass var(--banner-ms) ease-out forwards; }
+  /* 戦闘予測（盤面の外：左の列に味方側、右の列に相手側） */
+  .fc { display: none; border-radius: calc(8px * var(--ui)); padding: calc(8px * var(--ui)) calc(10px * var(--ui)); font-size: calc(13px * var(--ui)); line-height: 1.6; }
+  #fcAlly { background: rgba(40,90,170,.92); }
+  #fcEnemy { background: rgba(170,40,50,.92); }
+  .fc .name { font-size: calc(15px * var(--ui)); font-weight: bold; }
+  .fc .big { font-size: calc(22px * var(--ui)); font-weight: bold; }
+  .fc .bar { position: relative; height: calc(8px * var(--ui)); margin-top: calc(4px * var(--ui)); border-radius: calc(3px * var(--ui)); overflow: hidden; }
+  .fc .bar div { position: absolute; top: 0; bottom: 0; }
+  .fc .ko { color: #ffd84a; font-weight: bold; }
+  .fc .hint { margin-top: calc(6px * var(--ui)); font-size: calc(12px * var(--ui)); color: #ffe0e0; }
+  .fc .hint button { margin-top: calc(4px * var(--ui)); width: 100%; }
+  /* 大技のカットイン */
+  #cutin { position: absolute; left: 0; right: 0; top: 50%; z-index: 8; pointer-events: none; display: flex; align-items: center; justify-content: center;
+           font-size: calc(30px * var(--ui)); font-weight: bold; color: #fff; text-shadow: 0 calc(2px * var(--ui)) 0 rgba(0,0,0,.5); opacity: 0; transform: translateY(-50%); }
+  @keyframes cutinPass { 0% { opacity: 0; clip-path: inset(0 100% 0 0); } 20% { opacity: 1; clip-path: inset(0 0 0 0); } 75% { opacity: 1; clip-path: inset(0 0 0 0); } 100% { opacity: 0; clip-path: inset(0 0 0 100%); } }
+  #cutin.show { animation: cutinPass var(--cutin-ms) ease-in-out forwards; }
+  #guide { position: absolute; left: 50%; transform: translateX(-50%); max-width: 60%; display: none; pointer-events: none; z-index: 9;
+           background: rgba(10,30,50,0.88); color: #e8f8ff; padding: calc(8px * var(--ui)) calc(12px * var(--ui)); text-align: center; font-weight: bold; border-radius: calc(6px * var(--ui)); }
+  .overlay { position: absolute; inset: 0; display: none; flex-direction: column; align-items: center; justify-content: center;
+             gap: calc(12px * var(--ui)); background: rgba(16,18,24,0.9); z-index: 20; border-radius: calc(6px * var(--ui)); text-align: center; }
+  .overlay button { font-size: calc(16px * var(--ui)); padding: calc(10px * var(--ui)) calc(28px * var(--ui)); min-width: calc(200px * var(--ui)); }
+  .overlayTitle { font-size: calc(24px * var(--ui)); font-weight: bold; margin-bottom: calc(6px * var(--ui)); }
+  /* ステージ選択のボタン（縦に並べる。スマホの盤面にも収まるよう少し詰める） */
+  #stageButtons { display: flex; flex-direction: column; gap: calc(6px * var(--ui)); }
+  #stageButtons button { padding: calc(8px * var(--ui)) calc(20px * var(--ui)); min-width: calc(240px * var(--ui)); }
+  .overlaySub { font-size: calc(13px * var(--ui)); color: #9aa0b4; }
+  #helpText { font-size: calc(13px * var(--ui)); line-height: 1.8; text-align: left; max-width: 90%; color: #cfd3e0; }
+  #debugLog { position: absolute; left: 0; top: 0; width: 60%; max-height: 50%; overflow-y: auto; z-index: 30; display: none;
+              background: rgba(0,0,0,.8); color: #9f9; font: calc(11px * var(--ui))/1.4 monospace; padding: calc(4px * var(--ui)) calc(6px * var(--ui)); pointer-events: none; }
+</style>
+</head>
+<body>
+<div id="conceptOutside"></div>
+<div id="game">
+  <div id="stage">
+    <canvas id="cv"></canvas>
+    <div id="banner"></div>
+    <div id="guide"></div>
+    <div id="cutin"><span id="cutinText"></span></div>
+    <div class="overlay" id="startOverlay">
+      <div class="overlayTitle">パラボラタクティクス</div>
+      <div id="stageButtons"></div>
+    </div>
+    <div class="overlay" id="resultOverlay">
+      <div class="overlayTitle" id="resultTitle"></div>
+      <button id="btnNext">次へ</button>
+      <button id="btnRetry">もう一度</button>
+      <button id="btnResultSelect">ステージ選択</button>
+    </div>
+    <div class="overlay" id="menuOverlay">
+      <div class="overlayTitle">メニュー</div>
+      <div id="helpText"></div>
+      <button id="btnRestart">最初から</button>
+      <button id="btnStageSelect">ステージ選択</button>
+      <button id="btnMenuClose">閉じる</button>
+    </div>
+    <div id="debugLog"></div>
+  </div>
+  <!-- ここから下は、フィールドの上に重ねる欄（位置はJSの定数で決める） -->
+  <div id="hud" class="panel">
+    <span id="hudTurn"></span>
+    <span id="hudPhase"></span>
+    <div id="hudGauge"><span class="dish">◡</span><span id="chargeText"></span></div>
+    <span id="hudSpawn"></span>
+  </div>
+  <div id="topRight">
+    <div id="minimapBox" class="panel"><div class="label">ミニマップ（クリックでその場所へ）</div><canvas id="minimap"></canvas></div>
+    <button id="btnMenu" aria-label="メニュー">≡</button>
+  </div>
+  <!-- 立ち絵の枠（左：味方、右：敵）。位置はJSの placeTray で、下の欄（縦画面ではパラボラの段）のすぐ上に置く -->
+  <div class="standee" id="standeeAlly"></div>
+  <div class="standee" id="standeeEnemy"></div>
+  <div id="sideLeft" class="side">
+    <div class="fc" id="fcAlly"></div>
+    <div class="info" id="infoAlly"></div>
+  </div>
+  <!-- コマンドメニュー：選んでいる味方の右上に浮かせる（位置はJSが毎フレーム決める） -->
+  <div id="cmdMenu"></div>
+  <div id="tray" class="panel"></div>
+  <div id="sideRight" class="side">
+    <div class="fc" id="fcEnemy"></div>
+    <div class="info" id="infoEnemy"></div>
+  </div>
+  <!-- ターン終了ボタン：下の段で、パラボラ置き場の右（位置はJSの placeTray で決める） -->
+  <button id="btnEnd">ターン終了</button>
+</div>
+<div id="dragGhost">◡</div>
+
+
+<script>
+"use strict";
+
+// =====================================================================
+// 調整値（すべてここで変更する。マジックナンバーは使わない）
+// =====================================================================
+
+// ----- 盤面 -----
+// 盤面の大きさ（横×縦のマス数）はステージのマップで決まる（G.boardW / G.boardH）
+const DEFAULT_BOARD_SIZE = { w: 8, h: 8 };   // マップを持たないステージ（チュートリアル1）の盤面の大きさ
+const CELL_SIZE = 64;   // 1マスの絵を描く大きさ（px）。画面には CELL_SCREEN_PX の大きさに拡大して出す
+const CELL_KEY_STRIDE = 1024;   // マスの番号（cellKey）を作るときの、1行あたりの幅。盤面の外（-1など）でもほかのマスと重ならないよう大きくとる
+// ----- フィールドの見え方とスクロール -----
+// フィールドは画面（SCREEN_SIZE）いっぱいに描く。1度に見えるマスの数は、画面の大きさ ÷ CELL_SCREEN_PX（96pxなら横20×縦11.25）
+const CELL_SCREEN_PX = 96;           // 画面での1マスの大きさ（px。倍率1のとき）
+// ----- 拡大・縮小（マウスホイール／2本指のピンチ） -----
+// 一番小さくする倍率は、ステージごとに「マップ全体が画面に入る倍率」（zoomMin）。ただし ZOOM_DEFAULT より大きくはしない
+const ZOOM_MAX = 1.5;                // 一番大きくしたときの倍率（1マス144px）
+const ZOOM_STEP = 1.1;               // ホイール1目盛りで変わる倍率
+const ZOOM_DEFAULT = 1.0;            // ステージの始まりの倍率の下限（1マス96px）。始まりは「マップが画面に収まる一番大きい倍率」で、これより小さくは始めない
+const CAMERA_SAFE_INSET = { top: 1, bottom: 3, left: 6, right: 0 };   // 自動カメラで駒を入れる範囲を、画面の端から何マス内側にするか（欄にかからないように）
+const PAN_DRAG_THRESHOLD = 8;        // 駒のない所を押してからこの距離（画面上のpx）より動かしたら、クリックではなくスクロールにする
+const CAMERA_MOVE_MS = 300;          // 自動でカメラが動くのにかける時間
+const ACTION_CAM_WAIT_MS = CAMERA_MOVE_MS;   // 技が決まってカメラを寄せてから、技を出すまでの時間（カメラが寄り終わるのを待つ。CAMERA_MOVE_MS と結んでおく）
+const CAMERA_OVERSCROLL_RATE = 0.5;   // 盤面の外（背景）を、窓の幅・高さの何割まで映してよいか（0.5で盤面の端のマスが窓の真ん中まで来る）
+const CAMERA_FOLLOW_MARGIN = 1;      // 自動カメラで、追う駒のまわりに残す余白（マス）
+const EDGE_SCROLL_ZONE = 48;         // ドラッグ中、窓のふちから何px（画面の中のpx）に入ったら自動でスクロールするか
+const EDGE_SCROLL_SPEED = 8;         // ふちに来たときのスクロールの速さ（マス/秒）
+const MINIMAP_CELL_PX = 10;          // ミニマップの1マスの大きさ（px）
+const MINIMAP_DOT_INSET = 3;         // ミニマップで駒や拠点をぬるとき、マスの内側に空けるすき間（px）
+const MINIMAP_VIEW_LINE = 2;         // ミニマップの、今見ている範囲の四角の線の太さ（px）
+
+// ----- 拠点 -----
+// 拠点の位置はステージのマップ（STAGE_DEFS）で決める
+const BASE_HP = 10;                    // 敵拠点の耐久（本番ステージとチュートリアルで使う）
+
+// ----- パラボラ -----
+const PARABOLA_MAX = 3;              // 同時に置けるパラボラの上限（本番ステージの値。ステージごとの値は STAGE_DEFS）
+const PARABOLA_HP = 3;               // パラボラの耐久
+const PARABOLA_CHARGE_PER_TURN = 1;  // パラボラ1個が、ターンの始まりに範囲の中の味方一人ひとりへ渡す量
+const PARABOLA_SUPPLY_RANGE = 3;
+// パラボラから広がる補給の輪（角丸の四角。範囲の四角の端まで広がって消える。ずっとくり返す）
+const SUPPLY_PULSE_LIFE_MS = 3000;       // 1つの輪が出てから、範囲の端まで広がって消えるまでの時間（寿命）
+const SUPPLY_PULSE_INTERVAL_MS = 3000;   // 次の輪が出るまでの間（頻度）。寿命より短いと輪が重なる
+const SUPPLY_PULSE_MAX_ALPHA = 0.5;      // 出た瞬間の輪の濃さ（外へ行くほど0に近づく）
+const SUPPLY_PULSE_WIDTH_RATE = 0.12;    // 輪の太さ（マスに対する割合。ぼかしの幅もこれで決まる）
+// 補給の範囲の境目の青い枠（ずっと出して、ゆっくり濃くなったり薄くなったりする）
+const SUPPLY_BORDER_BLINK_MS = 6000;     // 濃い→薄い→濃いの1周の時間
+const SUPPLY_BORDER_MIN_ALPHA = 0.25;    // 一番薄いときの濃さ（消えない）
+const SUPPLY_BORDER_MAX_ALPHA = 0.6;     // 一番濃いときの濃さ（少し透ける）
+const SUPPLY_BORDER_WIDTH = 3;           // 枠の太さ（px）
+const SUPPLY_PULSE_CORNER_RATE = 0.35;   // 角の丸み（輪の半分の大きさに対する割合）
+const SUPPLY_PULSE_START_RATE = 0.5;     // 輪が出るときの大きさ（パラボラのマスの半分＝マスのふち）     // パラボラの補給が届くマス数（ななめも1マスと数える。パラボラを真ん中にした四角）
+const PARABOLA_PLACE_PER_TURN = 1;   // 1ターンに置ける数
+
+// ----- 共有ゲージとコスト -----
+const UNIT_GAUGE_START = 0;  // 味方一人ひとりの、開始時のゲージ（上限はなし）
+const SMALL_SKILL_COST = 2;  // 小技のコスト
+const BIG_SKILL_COST = 6;    // 大技のコスト
+
+// ----- 砲手（ビームを撃つ） -----
+const BREAKER_HP = 5;      // 耐久
+const BREAKER_MOVE = 3;    // 移動力
+const BREAKER_ATK = 2;     // 通常攻撃の威力
+const BIBEAM_RANGE = 2;    // 小技「ビビーム」の届くマス数（上下左右の直線。範囲の中の敵と敵拠点を全部貫通する。壁で止まる）
+const BIBEAM_DAMAGE = 2;   // 小技「ビビーム」の威力（当たったもの全部に）
+const BEAM_DAMAGE = 4;     // 大技「ビビビーム」の威力（直線上の全部に当たる。壁で止まる）
+
+// ----- 盾役（押して守る） -----
+const GUARD_HP = 8;          // 耐久
+const GUARD_MOVE = 2;        // 移動力
+const GUARD_ATK = 1;         // 通常攻撃の威力
+const PUSH_DISTANCE = 1;     // 小技「押し返し」で押すマス数
+const PUSH_DAMAGE = 1;       // 小技「押し返し」の威力
+const BLAST_RADIUS = 1;      // 大技「吹き飛ばし」の範囲（周囲何マスか）
+const BLAST_DAMAGE = 2;      // 大技「吹き飛ばし」の威力
+const BLAST_KNOCKBACK = 1;   // 大技「吹き飛ばし」で押すマス数
+
+// ----- 薬師（回復する） -----
+const SUPPORT_HP = 4;      // 耐久
+const SUPPORT_MOVE = 3;    // 移動力
+const SUPPORT_ATK = 1;     // 通常攻撃の威力
+const HEAL_RANGE = 3;          // 小技「回復」が届く距離（味方（自分も）かパラボラ1つ）
+const HEAL_AMOUNT = 2;         // 小技「回復」の回復量
+const AREA_HEAL_RANGE = 4;     // 大技「範囲回復」で選べるマスまでの距離
+const AREA_HEAL_RADIUS = 1;    // 大技「範囲回復」の範囲（選んだマスの周囲何マスか）
+const AREA_HEAL_AMOUNT = 3;    // 大技「範囲回復」の回復量（味方とパラボラ。自拠点は回復しない）
+
+// ----- 敵 -----
+// 開始時の敵の位置と種類はステージのマップ（STAGE_DEFS）で決める
+const ENEMY_SPAWN_INTERVAL = 3;      // 何ターンごとに拠点から湧くか（本番ステージの値）
+const ENEMY_SPAWN_COUNT = 1;         // 1回に湧く数
+const ENEMY_MAX_ON_BOARD = 8;        // 盤面に同時にいられる敵の上限（本番ステージの値）
+const ENEMY_HP = 3;                  // 敵の耐久
+const ENEMY_ATK = 1;                 // 敵の攻撃力
+const ENEMY_MOVE = 2;                // 敵の移動力
+
+// ----- 味方の拠点 -----
+// 味方の初期位置と拠点の位置はステージのマップ（STAGE_DEFS）で決める
+const PLAYER_BASE_HP = 10;                // 味方の拠点の耐久（0で負け。本番ステージの値）
+const PLAYER_BASE_CHARGE_PER_TURN = 1;    // 味方の拠点が、ターンの始まりに味方一人ひとりへ渡す量
+
+// ----- 表示 -----
+const LOG_MAX_LINES = 60;         // ログに残す行数
+const UNIT_RADIUS_RATE = 0.34;    // ユニットの円の半径（マスに対する比率）
+const ENEMY_SIZE_RATE = 0.36;     // 敵の三角形の大きさ（マスに対する比率）
+const PIECE_FONT_RATE = 0.28;     // 駒の文字サイズ（マスに対する比率）
+const DONE_ALPHA = 0.35;          // 行動済みユニットの透明度
+const DONE_SHADE_COLOR = "rgba(0,0,0,0.5)";   // 行動済みユニットにかぶせる暗い色
+const BASE_INSET_RATE = 0.08;     // 拠点の四角の内側余白（マスに対する比率）
+const DISH_RADIUS_RATE = 0.32;    // パラボラのお皿の半径（マスに対する比率）
+const DISH_LINE_WIDTH = 4;        // パラボラのお皿の線の太さ
+const SELECT_LINE_WIDTH = 3;      // 選択中ユニットの枠の太さ
+const SELECT_RING_RATE = 0.06;    // 選択枠をユニットの円からどれだけ外に出すか（比率）
+const DISH_ARC_START = 0.15;      // お皿の弧の開始角（π倍）。下向きのお皿になる
+const DISH_ARC_END = 0.85;        // お皿の弧の終了角（π倍）
+const ENEMY_BOTTOM_RATE = 0.7;    // 敵の三角形の底辺の位置（大きさに対する比率）
+const SPAWN_RADIUS = 1;           // 拠点の周囲何マスに敵が湧くか
+
+// ----- 移動 -----
+const MOVE_STEP_MS = 120;               // 移動アニメで1マス進む時間
+const TENTATIVE_MOVE_MS = MOVE_STEP_MS; // 仮の移動で1マス進む時間（移動アニメと同じ速さ）。0にすると一瞬で動く
+const ATTACK_FRAME_WIDTH = 3;           // 通常攻撃が届くマス（今いる場所の上下左右）の枠線の太さ（px）
+const TARGET_MARK_PULSE_MS = 800;       // 攻撃できる敵の足元を赤く点滅させる周期
+const TARGET_MARK_MIN_ALPHA = 0.15;     // 点滅で一番薄いときの濃さ
+const TARGET_MARK_MAX_ALPHA = 0.55;     // 点滅で一番濃いときの濃さ
+
+// ----- 敵のターンの演出 -----
+const ENEMY_STEP_MS = 120;           // 敵が1マス進む時間
+const ENEMY_ATTACK_PAUSE_MS = 300;   // 攻撃してから次の敵に移るまでの間
+const ENEMY_TURN_GAP_MS = 150;       // 攻撃しなかったときの、次の敵に移るまでの間
+
+// ----- 戦闘予測 -----
+const FORECAST_HP_BAR_WIDTH = 120;     // 予測パネルのHPバーの幅（px）
+const ENEMY_RANGE_FRAME_WIDTH = 3;     // 味方を選んでいるときに重ねる、敵の範囲の枠線の太さ（px）
+const FORECAST_BLINK_MS = 700;         // 予測のHPバーで、減る分（回復なら増える分）が明滅する周期
+const FORECAST_BLINK_MIN_ALPHA = 0.15; // 明滅で一番薄いときの濃さ（一番濃いときは1）
+const PENDING_LINE_WIDTH = 3;          // 予測中のマスの枠の太さ
+
+// ----- チュートリアル -----
+const TUTORIAL_UNIT_POS = { x: 1, y: 6 };     // 砲手の初期位置
+const TUTORIAL_ENEMIES = [                     // 敵の位置（ユニット狙いで動く）
+  { x: 3, y: 4 },
+  { x: 6, y: 2 },
+];
+const TUTORIAL_ENEMY_HP = 2;                   // 敵のHP（通常攻撃1回で倒れる）
+const GUIDE_PULSE_MS = 1000;                   // 案内のマスやボタンが点滅する周期
+const END_GLOW_PERIOD_MS = GUIDE_PULSE_MS;     // できることがないときにターン終了ボタンが光る周期（トレイの点滅とそろえる）
+const GUIDE_TEXT_FONT = 16;                    // 指示の文字の大きさ（px）
+const GUIDE_LINE_WIDTH = 4;                    // 案内のマスの枠の太さ
+const GUIDE_MIN_ALPHA = 0.4;                   // 案内のマスの点滅で一番薄いときの濃さ（一番濃いときは1）
+const OFF_BOARD = { x: -99, y: -99 };          // 使わない拠点を置く盤面の外の位置
+
+// ----- チュートリアル2（パラボラ） -----
+// 手順: place（パラボラを置く）→ move（光るマスへ動かす）→ wait（待機。自動で敵のターン）
+//       → 敵が近づく → エネルギーが届く → smallBtn（ビビームを押す）→ target → confirm → clear
+const TUTORIAL2_MAP = [                         // 配置（MAP_CHARS / MAP_UNIT_CHARS の文字。敵拠点はなし）
+  "..u.....",
+  "........",
+  "........",
+  "........",
+  "........",
+  "........",
+  ".A......",
+  "H.......",
+];
+const TUTORIAL2_PARABOLA_POS = { x: 2, y: 6 }; // パラボラを置かせるマス
+const TUTORIAL2_MOVE_POS = { x: 2, y: 4 };     // 動かすマス（敵が2マス先まで来て、ビビームが届く位置）
+const TUTORIAL2_ENEMY_HP = BIBEAM_DAMAGE;       // チュートリアル2の敵の耐久（ビビーム1発で倒せるように、ビビームの威力と結んでおく）
+
+// ----- エネルギーが届く演出（味方のターンの始まり） -----
+// 流れ: 線が伸びる（GROW）→ ビーと流れてゲージが伸びる（FLOW）→ 線が消えて合計「+3」（FADE）
+const CHARGE_LINK_DELAY_MS = 400;     // 「味方のターン」の帯が出てから、線が伸び始めるまで
+const CHARGE_LINK_GROW_MS = 200;      // 線が送り元から味方まで伸びきるまで
+const CHARGE_LINK_FLOW_MS = 700;      // ビーと流している時間（この間にゲージが前の値から新しい値まで伸びる）
+const CHARGE_LINK_FADE_MS = 150;      // 線が消える時間
+const CHARGE_LINK_WIDTH = 4;          // 線の太さ（px）
+const CHARGE_LINK_GLOW_WIDTH = 10;    // 線のまわりの光の太さ（px）
+const CHARGE_LINK_GLOW_ALPHA = 0.35;  // 線のまわりの光の濃さ
+const CHARGE_LINK_DASH = { on: 0.25, off: 0.15 };   // 流れる光の長さとすき間（マスに対する比率）
+const CHARGE_LINK_FLOW_SPEED = 4;     // 流れる光の速さ（マス/秒）。送り元から味方の向きに流れる
+const MS_PER_SECOND = 1000;           // 1秒のミリ秒（速さの計算用）
+const CHARGE_TOTAL_POPUP_MS = 900;    // 流し終わったときに出す合計「+3」の表示時間
+const CHARGE_TOTAL_FONT_RATE = 0.45;  // 合計の文字の大きさ（マスに対する比率）
+const CHARGE_READY_GAP_MS = 400;      // 合計を出してから「小技OK」「大技OK」を出すまで
+const CHARGE_GAUGE_POP_MS = 250;      // 合計を出すときに駒のゲージがふくらむ時間
+const CHARGE_GAUGE_POP_SCALE = 1.0;   // ふくらむ量（ゲージの高さに対する増える割合）
+
+// ----- 攻撃エフェクト -----
+const LUNGE_MS = 180;               // 通常攻撃などの踏み込みの時間（半分の時点で当たる）
+const LUNGE_DIST_RATE = 0.3;        // 踏み込む距離（マスに対する比率）
+const HIT_FLASH_MS = 200;           // 当たった相手が白く光る時間
+const BIBEAM_FIRE_MS = 200;         // 小技「ビビーム」が伸びて消えるまでの時間（伸びる・消えるの割合は大技と同じ）
+const BIBEAM_LINE_RATE = 0.4;       // 小技「ビビーム」の太さ（大技のビームの太さに対する割合）
+const BEAM_CHARGE_MS = 400;         // 大技「ビビビーム」の「ため」の時間（終わった瞬間に当たる）
+const BEAM_FIRE_MS = 250;           // ビームが端まで伸びる時間
+const BEAM_FADE_MS = 300;           // ビームが消える時間
+const BEAM_WIDTH_RATE = 0.5;        // ビームの太さ（マスに対する比率）
+const CHARGE_PARTICLE_COUNT = 10;   // ためのときに集まる光の粒の数
+const CHARGE_RADIUS_RATE = 1.2;     // 光の粒が集まり始める距離（マスに対する比率）
+const PUSH_SLIDE_MS = 150;          // 押された敵が滑る時間
+const PUSH_ARC_MS = 250;            // 押し返しの衝撃の弧が消える時間
+const BLAST_RING_MS = 350;          // 吹き飛ばしの輪が広がる時間
+const HEAL_PARTICLE_MS = 600;       // 回復の粒が立ちのぼる時間
+const HEAL_PARTICLE_COUNT = 8;      // 回復の粒の数
+const HEAL_RISE_RATE = 0.6;         // 回復の粒がのぼる高さ（マスに対する比率）
+const KO_FADE_MS = 300;             // 撃破で消える時間
+const SHAKE_MS = 250;               // 画面揺れの時間（大技だけ）
+const SHAKE_PX = 6;                 // 画面揺れの強さ（px）
+const DAMAGE_POPUP_MS = 700;        // ダメージ数字が浮かんで消える時間
+const DAMAGE_POPUP_RISE = 24;       // ダメージ数字が浮かぶ高さ（px）
+const DAMAGE_POPUP_FONT_RATE = 0.32; // ダメージ数字の大きさ（マスに対する比率）
+const DAMAGE_POPUP_START_RATE = 0.3; // ダメージ数字が出始める高さ（マスの中心から上へ、マスに対する比率）
+const FLASH_RADIUS_RATE = 0.45;     // 当たった光の大きさ（マスに対する比率）
+const FLASH_MAX_ALPHA = 0.8;        // 当たった光の最初の濃さ
+const KO_MAX_ALPHA = 0.7;           // 撃破の光の最初の濃さ
+const KO_RADIUS_START_RATE = 0.3;   // 撃破の光の最初の大きさ（マスに対する比率）
+const KO_RADIUS_GROW_RATE = 0.3;    // 撃破の光が広がる分（マスに対する比率）
+const CHARGE_MIN_ALPHA = 0.3;       // ための粒の最初の濃さ（最後は1）
+const CHARGE_PARTICLE_SIZE = 3;     // ための粒の最初の大きさ（px、最後は2倍）
+const CHARGE_CORE_ALPHA = 0.6;      // ためで中心にできる光の最後の濃さ
+const CHARGE_CORE_RADIUS_RATE = 0.25; // ためで中心にできる光の最後の大きさ（マスに対する比率）
+const BEAM_GLOW_ALPHA = 0.8;        // ビームの外側の濃さ
+const BEAM_CORE_WIDTH_RATE = 0.35;  // ビームの芯の太さ（ビームの太さに対する比率）
+const SHOCK_LINE_WIDTH = 4;         // 押し返しの弧の線の太さ
+const ARC_BACK_RATE = 0.3;          // 弧の中心を押した向きと逆にずらす量（マスに対する比率）
+const ARC_RADIUS_START_RATE = 0.3;  // 弧の最初の大きさ（マスに対する比率）
+const ARC_RADIUS_GROW_RATE = 0.3;   // 弧が広がる分（マスに対する比率）
+const ARC_HALF_ANGLE = Math.PI / 3; // 弧の開き（片側の角度）
+const RING_LINE_WIDTH = 6;          // 吹き飛ばしの輪の線の太さ
+const HEAL_SPREAD_RATE = 0.6;       // 回復の粒が並ぶ幅（マスに対する比率）
+const HEAL_START_RATE = 0.2;        // 回復の粒が出始める高さ（マスの中心から下へ、マスに対する比率）
+const HEAL_PHASE_STEP = 0.13;       // 回復の粒ごとののぼり始めのずれ（0〜1）
+const HEAL_PARTICLE_SIZE = 3;       // 回復の粒の大きさ（px）
+const AREA_HEAL_CELL_ALPHA = 0.45;  // 範囲回復で光る緑のマスの最初の濃さ
+
+// ----- 手応え（ヒットストップ・ためきった演出・カットイン） -----
+const HITSTOP_ATTACK_MS = 60;    // 通常攻撃（味方・敵）で時間を止める長さ
+const HITSTOP_SMALL_MS = 90;     // 小技で止める長さ
+const HITSTOP_BIG_MS = 160;      // 大技で止める長さ
+const GAUGE_READY_MS = 1200;     // 「小技OK」「大技OK」を味方の頭の上に出す時間
+const GAUGE_GLOW_MS = 1000;      // 大技の分がたまっている味方の、ゲージの光の周期
+// 駒の上のバー（上にHP、その下にチャージ。敵・拠点・パラボラはHPだけ）。px は CELL_SIZE で描くときの大きさ（ズームで一緒に大きくなる）
+const UNIT_BAR_WIDTH_RATE = 0.8;        // バーの横幅（マスに対する比率）。チャージは大技のコストで満タンの長さ
+const UNIT_BAR_TOP_RATE = 0.03;         // HPのバーの位置（マスの上端からの比率）
+const UNIT_HP_BAR_HEIGHT = 6;           // HPのバーの太さ（px）
+const UNIT_CHARGE_BAR_HEIGHT = 5;       // チャージのバーの太さ（px）
+const UNIT_BAR_GAP = 1;                 // HPとチャージのバーの間のすき間（px）
+const UNIT_BAR_BORDER = 1;              // バーの縁取りの太さ（px。背景をこの分だけ外へ広げる）
+const UNIT_GAUGE_GLOW_MIN_ALPHA = 0.5;  // 大技の分がたまっているときの光の、一番薄いときの濃さ
+const CUTIN_MS = 700;            // 大技のカットインの帯が横切る時間（この分、当たるのが遅れる）
+const CUTIN_HEIGHT_RATE = 0.22;  // カットインの帯の太さ（盤面の高さに対する比率）
+
+// ----- パラボラ置き場（ドラッグ＆ドロップで置く） -----
+const TRAY_ICON_SIZE = 48;       // 置き場のアイコンの大きさ（px。UI_SCALE倍して使う）
+const TRAY_EFFECT_TEXT = "置くと毎ターン、" + PARABOLA_SUPPLY_RANGE + "マス以内の味方のゲージ+" + PARABOLA_CHARGE_PER_TURN;   // パラボラを選んでいる間の説明
+const DRAG_GHOST_ALPHA = 0.85;   // ドラッグ中についてくるお皿の濃さ
+
+// ----- コンセプトの帯 -----
+const CONCEPT_TEXT = "力をためて、計画的に開放する気持ちよさ";   // 画面の一番上に出す文
+const CONCEPT_OUTSIDE_HEIGHT = 40;      // ゲーム画面の枠の上に、コンセプトの文のために空ける高さ（ウィンドウ上のpx）
+const CONCEPT_FONT_SIZE = 20;           // コンセプトの文字の大きさ（ウィンドウ上のpx。画面の倍率はかけない）
+
+// ----- 画面の配置（いつも1920×1080の1枚。ウィンドウに合わせて全体を拡大・縮小する） -----
+const SCREEN_SIZE = { w: 1920, h: 1080 };   // 画面の大きさ（px）
+const UI_SCALE = 1.5;                   // 欄・ボタン・文字の大きさの倍率（CSSに書いたpxをこの倍にする）
+// フィールドの上に重ねる欄の位置（画面の端からのpx）
+const HUD_POS = { x: 16, y: 16 };           // 左上：ターン・フェーズ・チャージ・湧き（左端・上端から）
+const MINIMAP_POS = { x: 16, y: 16 };       // 右上：ミニマップとメニュー（右端・上端から）
+const PANEL_LEFT_POS = { x: 16, y: 16 };    // 左下：味方の情報・コマンド・予測（左端・下端から）
+const PANEL_RIGHT_POS = { x: 16, y: 16 };   // 右下：敵の情報・ターン終了・予測（右端・下端から）
+const TRAY_POS = { y: 16 };                 // 下の段：パラボラの置き場（下端から。横はターン終了ボタンの左に寄せる）
+const STANDEE_SIZE = { w: 520, h: 420 };            // 立ち絵の枠の大きさ（横画面。px）
+const STANDEE_SIZE_PORTRAIT = { w: 516, h: 300 };   // 立ち絵の枠の大きさ（縦画面。px）
+const STANDEE_GAP = 12;                             // 立ち絵と、その下の欄とのすき間（px）
+// 立ち絵の画像のパス（味方は役、敵は種類ごと。空なら仮の枠を出す）。例：breaker: "img/houshu.png"
+const STANDEE_IMAGES = { breaker: "", guard: "", support: "", U: "", P: "" };
+const END_BTN_SIZE = { w: 140, h: 60 };     // ターン終了ボタンの大きさ（横画面。UI_SCALE倍する前。高さはパラボラ置き場のほうが高ければそちらにそろえる）
+const END_BTN_GAP = 16;                     // ターン終了ボタンと、敵の欄・パラボラ置き場とのすき間（px）
+const GUIDE_POS = { y: 96 };                // チュートリアルの指示文（上端から。横は真ん中）
+const PANEL_WIDTH = 520;                // 左右の欄の幅（px）
+const CMD_MENU_OFFSET_CELLS = { x: 3.5, y: -1 };  // コマンドメニューの左下の角を、駒のマスの右上の角からどれだけずらすか（マス単位。ズームで一緒に伸び縮みする。yは下がプラス）
+const CMD_MENU_EDGE_MARGIN = 16;         // 画面の端からこれだけ手前で、反対側（駒の左／下）へ回り込む（画面px）
+const CMD_MENU_WIDTH = 240;              // コマンドメニューの横幅（px。UI_SCALE倍とCMD_MENU_SCALE倍をして使う）
+const CMD_MENU_SCALE = 1.3;              // コマンドメニューだけにかける大きさの倍率（文字・余白・横幅。ほかの欄は変えない）
+
+// ----- 縦持ち用の画面（ウィンドウが縦長のときに使う） -----
+const SCREEN_SIZE_PORTRAIT = { w: 1080, h: 1920 };    // 縦の画面の大きさ（px）
+const UI_SCALE_PORTRAIT = 2.5;                        // 縦の画面での、欄・ボタン・文字の倍率（スマホでは画面全体が約0.33倍になるため大きめ）
+const PANEL_WIDTH_PORTRAIT = 516;                     // 縦の画面での左右の欄の幅（px）。(1080 - 余白16×3) ÷ 2 で、左右に並べてちょうど収まる
+const HUD_POS_PORTRAIT = { x: 16, y: 16 };            // 上の左：ターン表示（左端・上端から）
+const MINIMAP_POS_PORTRAIT = { x: 16, y: 16 };        // 上の右：ミニマップと≡（右端・上端から）
+const PANEL_LEFT_POS_PORTRAIT = { x: 16, y: 16 };     // 下の左：味方の欄（左端・下端から）
+const PANEL_RIGHT_POS_PORTRAIT = { x: 16, y: 16 };    // 下の右：敵の欄とターン終了（右端・下端から）
+const END_BTN_WIDTH_PORTRAIT = 140;                    // 縦画面のターン終了ボタンの横幅（UI_SCALE倍する前。高さはパラボラ置き場にそろえる）
+const TRAY_POS_PORTRAIT = { x: 16, gap: 12 };         // パラボラの置き場：左右の端からx、下の欄の上に gap だけ空けて横いっぱいに置く
+const GUIDE_POS_PORTRAIT = { y: 150 };                // チュートリアルの指示文（上端から）
+const CAMERA_SAFE_INSET_PORTRAIT = { top: 4, bottom: 6, left: 0, right: 0 };   // 縦の画面で、自動カメラが駒を入れる範囲（画面の端から何マス内側か）
+
+// 今の向きの画面の決まりごと（applyLayout で横用か縦用かに切り替える）
+const LAYOUT_LANDSCAPE = {
+  portrait: false, screen: SCREEN_SIZE, uiScale: UI_SCALE, panelWidth: PANEL_WIDTH,
+  hud: HUD_POS, minimap: MINIMAP_POS, panelLeft: PANEL_LEFT_POS, panelRight: PANEL_RIGHT_POS, guide: GUIDE_POS, safeInset: CAMERA_SAFE_INSET,
+};
+const LAYOUT_PORTRAIT = {
+  portrait: true, screen: SCREEN_SIZE_PORTRAIT, uiScale: UI_SCALE_PORTRAIT, panelWidth: PANEL_WIDTH_PORTRAIT,
+  hud: HUD_POS_PORTRAIT, minimap: MINIMAP_POS_PORTRAIT, panelLeft: PANEL_LEFT_POS_PORTRAIT, panelRight: PANEL_RIGHT_POS_PORTRAIT, guide: GUIDE_POS_PORTRAIT, safeInset: CAMERA_SAFE_INSET_PORTRAIT,
+};
+let layout = LAYOUT_LANDSCAPE;   // 今使っている画面の決まりごと
+const OVERLAY_ALPHA = 0.85;             // 欄の背景の濃さ（フィールドが少し透けて見える）
+const LETTERBOX_COLOR = "#030305";      // ゲーム画面の外の色（画面の中より暗くして、境目を分かりやすくする）
+const SCREEN_BG_COLOR = "#101218";      // ゲーム画面の中の背景の色
+const SCREEN_FRAME_WIDTH = 2;           // ゲーム画面のまわりの枠線の太さ（ウィンドウ上のpx。倍率に関係なくこの太さで見せる）
+const SCREEN_MARGIN = 16;               // ウィンドウの端とゲーム画面の間の余白（ウィンドウ上のpx。枠線が端にくっつかないように）
+const PHASE_BANNER_MS = 900;            // ターンの帯が横切る時間（敵のターンは、この時間待ってから敵が動き出す）
+const ENEMY_START_GAP_MS = 100;         // 「敵のターン」の帯が消えてから、1体目が動き出すまでの追加の間
+const DEBUG_KEY = "d";                  // 開発用ログを出し入れするキー
+
+// ----- 移動だけした味方の光 -----
+const MOVED_HALO_RATE = 0.12;        // 光の広がり（駒の円からどれだけ外か、マスに対する比率）
+const MOVED_HALO_BLUR = 14;          // 光のぼかしの強さ
+const MOVED_HALO_PULSE_MS = 1600;    // 点滅の周期（明るい→暗い→明るいまで）
+const MOVED_HALO_MIN_ALPHA = 0.15;   // 点滅のいちばん暗いときの濃さ
+const MOVED_HALO_MAX_ALPHA = 0.7;    // 点滅のいちばん明るいときの濃さ
+
+// ----- 壁の見た目 -----
+const WALL_INSET_RATE = 0.06;    // 壁のブロックをマスの内側にどれだけ縮めるか（マスに対する比率）
+const WALL_SHADOW_RATE = 0.14;   // 壁の下側の影の厚さ（マスに対する比率）
+const WALL_EDGE_WIDTH = 2;       // 壁のふちの線の太さ（px）
+
+const COLORS = {
+  attackFrame: "#ff5a5a",           // 通常攻撃が届くマスの枠線
+  targetMark: "255,60,60",          // 攻撃できる敵の足元の光（R,G,B。濃さは点滅で変える）
+  screenFrame: "#5a6380",           // ゲーム画面のまわりの枠線
+  endGlow: "95,216,255",            // できることがないときのターン終了ボタンの光（R,G,B。トレイの点滅と同じ水色）
+  chargeLink: "rgba(120,220,255,",  // エネルギーの線（透明度を後ろに付けて使う）
+  chargeLinkCore: "rgba(255,255,255,",   // 線の上を流れる光（同上）
+  chargeText: "#8fe4ff",            // 合計「+3」の文字
+  offBoard: "#15171f",      // 盤面の外（盤面が窓より小さいとき）
+  minimapView: "#ffffff",   // ミニマップの、今見ている範囲の四角
+  wall: "#6b6f80",          // 壁の上の面
+  wallShadow: "#3e414d",    // 壁の下側の影
+  wallEdge: "#8a8fa3",      // 壁のふち
+  gridLine: "#3a3e4d",
+  cellA: "#2a2d38",
+  cellB: "#2e3240",
+  move: "rgba(80,140,255,0.35)",
+  attackRange: "rgba(255,70,70,0.25)",   // 移動の外側に出す攻撃範囲
+  skillRange: "rgba(255,70,70,0.35)",    // 技の範囲
+  healPreview: "rgba(110,240,140,0.4)",  // 範囲回復の範囲（カーソルを置いたマスの周り）
+  target: "rgba(255,160,60,0.45)",
+  place: "rgba(120,220,160,0.30)",
+  placeHover: "rgba(120,220,160,0.75)",   // パラボラを置こうとしているマス
+  supplyRange: "rgba(90,200,255,0.22)",
+  supplyPulse: "90,200,255",              // 補給の輪の色（濃さは毎フレーム計算するのでRGBだけ）
+  supplyBorder: "70,150,255",             // 補給の範囲の境目の枠の青（同上）   // パラボラの補給が届く範囲（置こうとしているマスと、クリックしたパラボラ）
+  flash: "rgba(255,255,255,",        // 当たったときの光（透明度を後ろに付けて使う）
+  beam: "rgba(130,220,255,",         // ビーム（同上）
+  beamCore: "rgba(255,255,255,",     // ビームの芯（同上）
+  shock: "rgba(255,255,255,",        // 衝撃の弧と輪（同上）
+  standeeAlly: "rgba(60,110,170,0.55)",    // 立ち絵の仮の枠（味方）
+  standeeEnemy: "rgba(170,50,50,0.55)",    // 立ち絵の仮の枠（敵）
+  areaHeal: "rgba(110,240,140,",     // 範囲回復で光るマス（同上）
+  heal: "rgba(110,240,140,",         // 回復の粒（同上）
+  popupDamage: "#ff5a5a",            // ダメージ数字
+  popupHeal: "#6ef08c",              // 回復数字
+  base: "#8a2a3a",
+  playerBase: "#2a5a8a",
+  parabola: "#7fd6ff",
+  enemyP: "#a060e0",
+  enemyU: "#e04a4a",
+  text: "#ffffff",
+  select: "#ffffff",
+  forecastAlly: "rgba(40,90,170,0.92)",    // 予測パネル左（味方）の帯
+  forecastEnemy: "rgba(170,40,50,0.92)",   // 予測パネル右（相手）の帯
+  forecastCenter: "rgba(20,22,30,0.92)",   // 予測パネル真ん中
+  hpRemain: "#e8e8ee",                     // HPバーの残る分
+  hpLoss: "#ff4a4a",                       // HPバーの減る分
+  hpHeal: "#5ee07a",                       // HPバーの回復する分
+  hpBack: "rgba(0,0,0,0.7)",               // HPバーの背景
+  chargeBar: "#5fc8ff",                    // 駒の上のチャージのバー
+  hpBarAlly: "#5ee07a",                    // 駒の上のHPのバー（味方・自拠点）
+  hpBarEnemy: "#ff4a4a",                   // 駒の上のHPのバー（敵・敵拠点）
+  hpBarForecast: "#ffffff",                // 駒の上のHPのバーの、予測で減る（増える）分。点滅させる
+  barBack: "rgba(0,0,0,0.75)",             // 駒の上のバーの背景（縁取りも兼ねる）
+  unitGaugeFull: "#ffe066",                // 大技の分がたまったゲージ
+  ready: "#ffd84a",                        // 「小技OK」「大技OK」の文字
+  conceptFrom: "#7fd6ff",                  // コンセプトの文字の色（左端）
+  conceptTo: "#ffd84a",                    // コンセプトの文字の色（右端）
+  pendingFrame: "#ffffff",                 // 予測中のマスの枠
+  guide: "#5fd8ff",                        // チュートリアルの案内の光
+};
+COLORS.enemyRangeFrame = "#ff4a5e";            // 味方を選んでいるときに重ねる、敵の攻撃範囲の枠線
+COLORS.enemyMoveFrame = "#3d8bff";             // 味方を選んでいるときに重ねる、敵の移動範囲の枠線（味方の青いぬりより濃い青）
+// 敵の範囲の色。今は味方の範囲と同じ色を参照している（分けたいときはここに色を書く）
+COLORS.enemyMove = COLORS.move;                // 敵の移動範囲
+COLORS.enemyAttackRange = COLORS.attackRange;  // 敵の攻撃範囲
+
+
+// 上下左右の向き
+const DIRS = [
+  { x: 0, y: -1, name: "上" },
+  { x: 0, y: 1, name: "下" },
+  { x: -1, y: 0, name: "左" },
+  { x: 1, y: 0, name: "右" },
+];
+
+// 味方の役ごとの設定。共通の処理はこの表を見て動く（役ごとに同じ処理を書かない）
+const ROLE_DEFS = {
+  breaker: { name: "砲手", label: "砲", color: "#e0743a", hp: BREAKER_HP, move: BREAKER_MOVE, atk: BREAKER_ATK, smallName: "ビビーム", bigName: "ビビビーム" },
+  guard:   { name: "盾役", label: "盾", color: "#4aa0e0", hp: GUARD_HP,   move: GUARD_MOVE,   atk: GUARD_ATK,   smallName: "押し返し", bigName: "吹き飛ばし" },
+  support: { name: "薬師", label: "薬", color: "#5ec46a", hp: SUPPORT_HP, move: SUPPORT_MOVE, atk: SUPPORT_ATK, smallName: "回復", bigName: "範囲回復" },
+};
+const ROLE_ORDER = ["breaker", "guard", "support"];
+const ENEMY_LABEL = "敵";   // 敵の駒の文字（種類は右の欄で見分ける）
+
+// ----- ステージ -----
+// マップの文字（上の行がy=0、左の文字がx=0）。行の長さが盤面の横幅、行の数が縦幅になる（どの行も同じ長さにする）
+const MAP_CHARS = {
+  empty: ".",          // 何もないマス
+  wall: "#",           // 壁（だれも通れない・止まれない・パラボラを置けない・ビームが止まる）
+  enemyBase: "B",      // 敵拠点
+  playerBase: "H",     // 味方の拠点
+  parabola: "o",       // 最初から置いてあるパラボラ
+  enemyU: "u",         // ユニット狙いの敵
+  enemyP: "p",         // パラボラ狙いの敵
+};
+// 味方を表す文字と役（マップに書いた役だけが出る）
+const MAP_UNIT_CHARS = { A: "breaker", G: "guard", S: "support" };
+
+// ステージの表。ステージごとの違いはすべてここに書く
+//  name          : 選択画面と「次へ」ボタンに出す名前
+//  shortName     : 上のバーに出す短い名前
+//  tutorial      : チュートリアルか（手順どおりに操作させる特別なステージ）
+//  map           : マップ（MAP_CHARS / MAP_UNIT_CHARS の文字）
+//  enemyBaseHp   : 敵拠点の耐久
+//  playerBaseHp  : 味方の拠点の耐久
+//  parabolaMax   : 同時に置けるパラボラの上限（最初から置いてある分も数える）
+//  spawnInterval : 何ターンごとに敵拠点から湧くか
+//  enemyMax      : 盤面に同時にいられる敵の上限
+//  spawnTypes    : 湧く敵の種類の順番（最後まで行ったら最初に戻る。U:ユニット狙い P:パラボラ狙い）
+//  guided        : 手順どおりに操作させるステージか（チュートリアル1・2）
+//  clearOnAllEnemiesDown : 敵を全部倒したらクリアか（敵拠点のないステージ）
+//  （spawnInterval が 0 のステージは敵が湧かない）
+const STAGE_DEFS = {
+  tutorial: {
+    name: "チュートリアル",
+    shortName: "チュートリアル",
+    tutorial: true,
+    guided: true,
+    clearOnAllEnemiesDown: true,
+  },
+  tutorial2: {
+    name: "チュートリアル2 パラボラ",
+    shortName: "チュートリアル2",
+    tutorial: false,
+    guided: true,
+    clearOnAllEnemiesDown: true,
+    map: TUTORIAL2_MAP,
+    enemyBaseHp: BASE_HP,
+    playerBaseHp: PLAYER_BASE_HP,
+    parabolaMax: 1,
+    spawnInterval: 0,
+    enemyMax: 1,
+    spawnTypes: ["U"],
+  },
+  s1: {
+    name: "ステージ1 はじめてのパラボラ",   // 12×7（左に自拠点、右に敵拠点。真ん中の壁で回り道）
+    shortName: "ステージ1",
+    tutorial: false,
+    map: [
+      "............",
+      "......#..u..",
+      "......#.....",
+      ".HA...#...B.",
+      "......#.....",
+      "......#.....",
+      "............",
+    ],
+    enemyBaseHp: 6,
+    playerBaseHp: 10,
+    parabolaMax: 2,
+    spawnInterval: 4,
+    enemyMax: 3,
+    spawnTypes: ["U"],
+  },
+  s2: {
+    name: "ステージ2 ためてビーム",   // 9×14（縦長。下に自拠点、上に敵拠点。壁の切れ目に並んだ敵を縦のビームで撃ち抜く）
+    shortName: "ステージ2",
+    tutorial: false,
+    map: [
+      ".........",
+      "...uBu...",
+      "....u....",
+      ".........",
+      ".........",
+      ".........",
+      ".........",
+      "####.####",
+      ".........",
+      ".........",
+      "..#...#..",
+      "....A....",
+      "....H....",
+      ".........",
+    ],
+    enemyBaseHp: 10,
+    playerBaseHp: 10,
+    parabolaMax: 3,
+    spawnInterval: 3,
+    enemyMax: 5,
+    spawnTypes: ["U", "U", "P"],
+  },
+  s3: {
+    name: "ステージ3 守りながら攻める",   // 16×7（横長。道が3本。左に自拠点、右に敵拠点）
+    shortName: "ステージ3",
+    tutorial: false,
+    map: [
+      "................",
+      "................",
+      ".....######.p...",
+      ".HA...........B.",
+      ".....######..u..",
+      "................",
+      "................",
+    ],
+    enemyBaseHp: 10,
+    playerBaseHp: 6,
+    parabolaMax: 3,
+    spawnInterval: 2,
+    enemyMax: 6,
+    spawnTypes: ["P", "U"],
+  },
+  main: {
+    name: "本番ステージ（3体）",   // 14×9（左に自拠点、右に敵拠点）
+    shortName: "本番",
+    tutorial: false,
+    map: [
+      "..............",
+      ".........#....",
+      ".....#...#....",
+      "..S.......p...",
+      ".HA....#...uB.",
+      "..G.......p...",
+      ".....#...#....",
+      ".........#....",
+      "..............",
+    ],
+    enemyBaseHp: BASE_HP,
+    playerBaseHp: PLAYER_BASE_HP,
+    parabolaMax: PARABOLA_MAX,
+    spawnInterval: ENEMY_SPAWN_INTERVAL,
+    enemyMax: ENEMY_MAX_ON_BOARD,
+    spawnTypes: ["U", "P"],
+  },
+};
+// 選択画面に並べる順番（クリアしたら「次へ」で次に進む）
+const STAGE_ORDER = ["tutorial", "tutorial2", "s1", "s2", "s3", "main"];
+
+// =====================================================================
+// ゲームの状態
+// =====================================================================
+let G = null;        // 現在のゲーム状態
+let fx = [];         // 表示中のエフェクト { kind, start, dur, ... }（見た目だけで、盤面の状態は変えない）
+let busyUntil = 0;   // この時刻まではエフェクト中なので操作を受け付けない
+let anim = null;     // 味方の移動アニメ { id, path:[{x,y}...], start:時刻 }。見た目だけで、位置は先に確定している
+let enemyAnim = null;   // 敵の移動アニメ（形は anim と同じ）
+let enemyQueue = [];    // 敵のターンでこれから動く敵のid
+let enemyTurnRange = null;   // 敵のターンで、今動いている敵の範囲 { move:[{x,y}], attack:[{x,y}] }（動き出す前の位置で計算。動き終わったらnull）
+let pending = null;     // 予測を出しているマス { unitId, mode, x, y }（もう一度押すと決定）
+let hoverCell = null;   // カーソルが乗っているマス（範囲回復の範囲の表示に使う）
+let runToken = 0;
+let rangeEnemyId = -1;        // クリックして範囲を出している敵のid（-1は出していない）
+let pendingTarget = null;     // 予測の相手のマス（届く敵を先にクリックしてコマンドを押したとき。右の立ち絵に出す敵を探すのに使う）
+let preTarget = null;         // 届く敵をクリックしてコマンドを出したときの、その敵のマス { unitId, ux, uy, x, y }（味方が動いたら無効）
+let chargeUntil = 0;          // この時刻まではエネルギーの粒が飛んでいる
+let skillRunning = false;     // 技の演出の途中か（決定してから演出が終わるまで）       // 最初からやり直したとき、前のゲームの予約処理を止めるための番号
+
+// 新しいゲームを始める。stage は STAGE_DEFS のキー（"tutorial" / "s1" など）
+function newGame(stage) {
+  let st = stage;
+  if (!st || !STAGE_DEFS[st]) { st = "main"; }
+  const def = STAGE_DEFS[st];
+  G = {
+    stage: st,
+    def: def,               // このステージの設定（STAGE_DEFS の1つ）
+    tutStep: "",            // チュートリアルの今の手順（tutorialのときだけ）
+    tutRound: 0,            // 何体目の敵を倒しているか（文の出し分け用）
+    turn: 1,
+    phase: "player",        // player / win / lose
+    placedThisTurn: 0,      // このターンに置いたパラボラの数
+    units: [],
+    enemies: [],
+    parabolas: [],
+    walls: new Set(),       // 壁のマス（cellKey の集まり）
+    boardW: DEFAULT_BOARD_SIZE.w,   // 盤面の横のマス数（マップがあればマップで決まる）
+    boardH: DEFAULT_BOARD_SIZE.h,   // 盤面の縦のマス数
+    base: { x: OFF_BOARD.x, y: OFF_BOARD.y, hp: BASE_HP, maxHp: BASE_HP },
+    playerBase: { x: OFF_BOARD.x, y: OFF_BOARD.y, hp: PLAYER_BASE_HP, maxHp: PLAYER_BASE_HP },
+    hasPlayerBase: false,   // 味方の拠点があるステージか（マップに H があれば true）
+    selectedId: -1,         // 選択中の味方のid（-1は未選択）
+    mode: "none",           // none / attack / small / big / parabola
+    menuOpen: false,        // 選択中の味方のコマンドメニューを出しているか
+    spawnCounter: 0,        // 湧いた回数（spawnTypes の何番目を出すか）
+    nextId: 1,
+    log: [],
+  };
+  if (def.tutorial) {
+    setupTutorial();
+    zoom = zoomStart();
+    centerCamOnFirstAlly(false);
+    return;
+  }
+  loadStageMap(def);
+  if (isTutorial2()) {
+    for (const e of G.enemies) {
+      e.hp = TUTORIAL2_ENEMY_HP;
+      e.maxHp = TUTORIAL2_ENEMY_HP;
+    }
+  }
+  resetTransient();
+  zoom = zoomStart();         // 始まりは、マップが画面に収まる一番大きい倍率
+  centerCamOnFirstAlly(false);   // 始まりは、最初に動く味方を映す
+  addLog("ターン1 開始");
+  // 手順どおりに操作させるステージ（チュートリアル2）は、最初の手順を決める
+  if (isGuided()) {
+    tutorialNextRound();
+  }
+}
+
+// ステージのマップを読んで、壁・拠点・味方・敵・パラボラを並べる
+function loadStageMap(def) {
+  G.base.hp = def.enemyBaseHp;
+  G.base.maxHp = def.enemyBaseHp;
+  G.playerBase.hp = def.playerBaseHp;
+  G.playerBase.maxHp = def.playerBaseHp;
+  const enemySpots = [];   // 敵は味方の後に作る（味方の番号を1から振るため）
+  // 盤面の大きさは、マップの行の長さ（横）と行の数（縦）
+  G.boardW = def.map[0].length;
+  G.boardH = def.map.length;
+  for (let y = 0; y < G.boardH; y++) {
+    const row = def.map[y];
+    for (let x = 0; x < G.boardW; x++) {
+      const ch = row.charAt(x);
+      if (ch === MAP_CHARS.wall) {
+        G.walls.add(cellKey(x, y));
+      } else if (ch === MAP_CHARS.enemyBase) {
+        G.base.x = x;
+        G.base.y = y;
+      } else if (ch === MAP_CHARS.playerBase) {
+        G.playerBase.x = x;
+        G.playerBase.y = y;
+        G.hasPlayerBase = true;
+      } else if (ch === MAP_CHARS.parabola) {
+        G.parabolas.push({ x: x, y: y, hp: PARABOLA_HP });
+      } else if (ch === MAP_CHARS.enemyU) {
+        enemySpots.push({ x: x, y: y, type: "U" });
+      } else if (ch === MAP_CHARS.enemyP) {
+        enemySpots.push({ x: x, y: y, type: "P" });
+      } else if (MAP_UNIT_CHARS[ch]) {
+        const role = MAP_UNIT_CHARS[ch];
+        const rd = ROLE_DEFS[role];
+        G.units.push({ id: 0, role: role, x: x, y: y, hp: rd.hp, maxHp: rd.hp, moved: false, acted: false, gauge: UNIT_GAUGE_START });
+      }
+    }
+  }
+  // 味方は役の順（砲手・盾役・薬師）に並べ、その順で番号を振る
+  G.units.sort(function (a, b) { return ROLE_ORDER.indexOf(a.role) - ROLE_ORDER.indexOf(b.role); });
+  for (const u of G.units) {
+    u.id = G.nextId++;
+  }
+  for (const sp of enemySpots) {
+    G.enemies.push(makeEnemy(sp.x, sp.y, sp.type));
+  }
+}
+
+// 前のゲームの演出や入力の途中状態を捨てる
+function resetTransient() {
+  rangeEnemyId = -1;
+  fx = [];
+  busyUntil = 0;
+  pending = null;
+  anim = null;
+  enemyAnim = null;
+  enemyQueue = [];
+  enemyTurnRange = null;
+  runToken++;
+  skillRunning = false;
+  chargeUntil = 0;
+}
+
+// =====================================================================
+// チュートリアル（手順どおりに操作させる）
+// 手順: move（光るマスへ動かす）→ attackBtn（通常攻撃を押す）→ target（敵をタップ）
+//       → confirm（もう一度タップ）→ end（ターン終了）→ 敵が動く → また move から
+// =====================================================================
+
+// チュートリアルの盤面を作る（砲手1体と、ユニット狙いの敵）
+function setupTutorial() {
+  // 拠点は newGame で盤面の外に置いてある（チュートリアルでは使わない）
+  const def = ROLE_DEFS.breaker;
+  G.units.push({ id: G.nextId++, role: "breaker", x: TUTORIAL_UNIT_POS.x, y: TUTORIAL_UNIT_POS.y, hp: def.hp, maxHp: def.hp, moved: false, acted: false, gauge: UNIT_GAUGE_START });
+  for (const p of TUTORIAL_ENEMIES) {
+    const e = makeEnemy(p.x, p.y, "U");
+    e.hp = TUTORIAL_ENEMY_HP;
+    e.maxHp = TUTORIAL_ENEMY_HP;
+    G.enemies.push(e);
+  }
+  resetTransient();
+  addLog("チュートリアル開始");
+  tutorialNextRound();
+}
+
+// 手順どおりに操作させるステージか（チュートリアル1・2）
+function isGuided() {
+  return G.def.guided === true;
+}
+// チュートリアル2（パラボラ）か
+function isTutorial2() {
+  return G.stage === "tutorial2";
+}
+
+// ビビームが届く敵（いなければnull）。チュートリアル2で使う
+function thrustableEnemy(u) {
+  const list = hostileCellsIn(lineCells(u, BIBEAM_RANGE));
+  for (const c of list) {
+    const e = enemyAt(c.x, c.y);
+    if (e) { return e; }
+  }
+  return null;
+}
+
+function tutorialUnit() {
+  for (const u of G.units) {
+    if (u.hp > 0) { return u; }
+  }
+  return null;
+}
+
+// 一番近い敵
+function nearestEnemy(u) {
+  let best = null;
+  let bestDist = Infinity;
+  for (const e of G.enemies) {
+    const d = manhattan(u.x, u.y, e.x, e.y);
+    if (e.hp > 0 && d < bestDist) {
+      bestDist = d;
+      best = e;
+    }
+  }
+  return best;
+}
+
+// 隣にいる敵（いなければnull）
+function adjacentEnemy(u) {
+  for (const d of DIRS) {
+    const e = enemyAt(u.x + d.x, u.y + d.y);
+    if (e) { return e; }
+  }
+  return null;
+}
+
+// 動かす先のマス：一番近い敵の隣で届くマス。届かなければ敵に一番近い届くマス
+function tutorialMoveTarget(u) {
+  const e = nearestEnemy(u);
+  if (!e) { return null; }
+  const cells = moveRange(u);
+  let best = null;
+  let bestScore = Infinity;
+  for (const c of cells) {
+    // 敵との距離を一番に、移動の短さを二番に見る
+    const score = manhattan(c.x, c.y, e.x, e.y) * G.boardW * G.boardH + manhattan(u.x, u.y, c.x, c.y);
+    if (score < bestScore) {
+      bestScore = score;
+      best = c;
+    }
+  }
+  return best;
+}
+
+// プレイヤーのターンの始まりに、次の手順を決める
+function tutorialNextRound() {
+  const u = tutorialUnit();
+  if (!u) { return; }
+  G.selectedId = u.id;
+  if (isTutorial2()) {
+    // 1ターン目はパラボラを置くところから。2ターン目からは、ビビームが届けばビビーム、届かなければもう一度動かす
+    if (G.parabolas.length === 0) {
+      G.tutStep = "place";
+      G.selectedId = -1;
+    } else if (thrustableEnemy(u) && u.gauge >= SMALL_SKILL_COST) {
+      G.tutStep = "smallBtn";
+      G.menuOpen = true;
+    } else {
+      G.tutStep = "move";
+    }
+    return;
+  }
+  if (adjacentEnemy(u)) {
+    G.tutStep = "attackBtn";
+    G.menuOpen = true;
+  } else {
+    G.tutStep = "move";
+  }
+}
+
+// 移動したあと：隣に敵がいれば攻撃へ、いなければターン終了へ
+// （チュートリアル2は、待機させて敵のターンへ）
+function tutorialAfterMove(u) {
+  G.selectedId = u.id;
+  if (isTutorial2()) {
+    G.tutStep = "wait";
+    G.menuOpen = true;
+    return;
+  }
+  if (adjacentEnemy(u)) {
+    G.tutStep = "attackBtn";
+  } else {
+    G.tutStep = "end";
+    G.menuOpen = false;   // 届かないときはメニューを出さず、ターン終了だけを案内する
+  }
+}
+
+// 今の手順で光らせるマス（なければnull）
+function tutorialGuideCell() {
+  const u = tutorialUnit();
+  if (!u) { return null; }
+  if (isTutorial2()) {
+    if (G.tutStep === "place") { return TUTORIAL2_PARABOLA_POS; }
+    if (G.tutStep === "move") {
+      // 決めたマスに止まれないとき（敵などがいる）は、敵に一番近い届くマスにする
+      if (containsCell(moveRange(u), TUTORIAL2_MOVE_POS.x, TUTORIAL2_MOVE_POS.y)) { return TUTORIAL2_MOVE_POS; }
+      return tutorialMoveTarget(u);
+    }
+    if (G.tutStep === "target" || G.tutStep === "confirm") {
+      const e = thrustableEnemy(u);
+      if (e) { return { x: e.x, y: e.y }; }
+    }
+    return null;
+  }
+  if (G.tutStep === "move") { return tutorialMoveTarget(u); }
+  if (G.tutStep === "target" || G.tutStep === "confirm") {
+    const e = adjacentEnemy(u);
+    if (e) { return { x: e.x, y: e.y }; }
+  }
+  return null;
+}
+
+// 今の手順で光らせるボタン（なければ ""）
+function tutorialGuideButton() {
+  if (G.tutStep === "attackBtn") { return "attack"; }
+  if (G.tutStep === "smallBtn") { return "small"; }
+  if (G.tutStep === "wait") {
+    // 待機したあとは「ターン終了」を光らせる（自動では敵のターンにならない）
+    const u = tutorialUnit();
+    if (u && u.acted) { return "end"; }
+    return "wait";
+  }
+  if (G.tutStep === "end") { return "end"; }
+  if (G.tutStep === "clear") { return "next"; }
+  return "";
+}
+
+// 今の手順の指示文
+function tutorialText() {
+  if (isTutorial2()) { return tutorial2Text(); }
+  const second = G.tutRound > 0;
+  if (G.tutStep === "move") {
+    if (second) { return "光っているマスまで動かそう"; }
+    return "光っているマスをタップして、砲を動かそう";
+  }
+  if (G.tutStep === "attackBtn") { return "「通常攻撃」を押そう"; }
+  if (G.tutStep === "target") { return "光っている敵をタップしよう。戦闘予測が出ます"; }
+  if (G.tutStep === "confirm") { return "もう一度タップで攻撃！"; }
+  if (G.tutStep === "end") {
+    const u = tutorialUnit();
+    if (u && !u.acted) { return "まだ敵に届かない。「ターン終了」を押そう。敵が近づいてきます"; }
+    return "味方が全員動いた。「ターン終了」を押すと、敵のターンになります";
+  }
+  if (G.tutStep === "clear") { return "クリア！「次へ」でチュートリアル2へ"; }
+  return "";
+}
+
+// チュートリアル2の指示文
+function tutorial2Text() {
+  if (G.tutStep === "place") { return "下のパラボラを、光っているマスへドラッグしよう"; }
+  if (G.tutStep === "move") {
+    if (G.turn === 1) { return "パラボラは毎ターンの始まりに、" + PARABOLA_SUPPLY_RANGE + "マス以内の味方へエネルギーを送ります。砲を光っているマスへ動かそう"; }
+    return "まだビビームが届かない。光っているマスへ動かそう";
+  }
+  if (G.tutStep === "wait") {
+    const u = tutorialUnit();
+    if (u && u.acted) { return "全員動いた。「ターン終了」を押すと、敵のターンになります"; }
+    return "「待機」を押そう";
+  }
+  if (G.tutStep === "smallBtn") { return "パラボラと自拠点からエネルギーが届いた！ゲージ" + tutorialUnit().gauge + "で小技が使える。「ビビーム」を押そう"; }
+  if (G.tutStep === "target") { return "光っている敵をタップしよう。ビビームは" + BIBEAM_RANGE + "マス先まで貫通します"; }
+  if (G.tutStep === "confirm") { return "もう一度タップでビビーム！"; }
+  if (G.tutStep === "clear") { return "クリア！「次へ」でステージ1へ"; }
+  return "";
+}
+
+// その操作をチュートリアルで受け付けるか（本番では常に受け付ける）
+function tutorialAllows(action, x, y) {
+  if (!isGuided()) { return true; }
+  if (isTutorial2()) { return tutorial2Allows(action, x, y); }
+  if (action === "move") {
+    const c = tutorialGuideCell();
+    return G.tutStep === "move" && c !== null && c.x === x && c.y === y;
+  }
+  if (action === "attack") { return G.tutStep === "attackBtn"; }
+  if (action === "cell") {
+    const c = tutorialGuideCell();
+    return (G.tutStep === "target" || G.tutStep === "confirm") && c !== null && c.x === x && c.y === y;
+  }
+  if (action === "end") { return G.tutStep === "end"; }
+  return false;   // それ以外（技、待機、パラボラ、取り消しなど）はチュートリアルでは使わない
+}
+
+// チュートリアル2で受け付ける操作
+function tutorial2Allows(action, x, y) {
+  if (action === "parabola") {
+    return G.tutStep === "place" && x === TUTORIAL2_PARABOLA_POS.x && y === TUTORIAL2_PARABOLA_POS.y;
+  }
+  if (action === "parabolaPick") { return G.tutStep === "place"; }
+  if (action === "move") {
+    const c = tutorialGuideCell();
+    return G.tutStep === "move" && c !== null && c.x === x && c.y === y;
+  }
+  if (action === "wait") { return G.tutStep === "wait"; }
+  if (action === "small") { return G.tutStep === "smallBtn"; }
+  if (action === "cell") {
+    const c = tutorialGuideCell();
+    return (G.tutStep === "target" || G.tutStep === "confirm") && c !== null && c.x === x && c.y === y;
+  }
+  if (action === "end") { return allUnitsActed(); }   // 全員動いたあとのターン終了だけ
+  return false;
+}
+
+// 敵を1体作る
+function makeEnemy(x, y, type) {
+  return { id: G.nextId++, x: x, y: y, type: type, hp: ENEMY_HP, maxHp: ENEMY_HP };
+}
+
+// ログに1行足す
+function addLog(text) {
+  G.log.push(text);
+  if (G.log.length > LOG_MAX_LINES) {
+    G.log.shift();
+  }
+}
+
+// =====================================================================
+// 盤面の問い合わせ
+// =====================================================================
+function inBoard(x, y) {
+  return x >= 0 && y >= 0 && x < G.boardW && y < G.boardH;
+}
+function unitAt(x, y) {
+  for (const u of G.units) {
+    if (u.hp > 0 && u.x === x && u.y === y) {
+      return u;
+    }
+  }
+  return null;
+}
+function enemyAt(x, y) {
+  for (const e of G.enemies) {
+    if (e.hp > 0 && e.x === x && e.y === y) {
+      return e;
+    }
+  }
+  return null;
+}
+function parabolaAt(x, y) {
+  for (const p of G.parabolas) {
+    if (p.hp > 0 && p.x === x && p.y === y) {
+      return p;
+    }
+  }
+  return null;
+}
+// 味方の拠点のマスか
+function isPlayerBaseAt(x, y) {
+  return G.playerBase.x === x && G.playerBase.y === y;
+}
+function isBaseAt(x, y) {
+  return G.base.x === x && G.base.y === y;
+}
+// 壁のマスか
+function wallAt(x, y) {
+  return G.walls.has(cellKey(x, y));
+}
+// 何かが置かれているマスか（壁も含む）
+function isBlocked(x, y) {
+  if (wallAt(x, y)) { return true; }
+  if (unitAt(x, y)) { return true; }
+  if (enemyAt(x, y)) { return true; }
+  if (parabolaAt(x, y)) { return true; }
+  if (isBaseAt(x, y)) { return true; }
+  if (isPlayerBaseAt(x, y)) { return true; }
+  return false;
+}
+// 敵か拠点がいるマスか（攻撃の当たる場所）
+function isHostileAt(x, y) {
+  if (enemyAt(x, y)) { return true; }
+  if (isBaseAt(x, y)) { return true; }
+  return false;
+}
+function manhattan(ax, ay, bx, by) {
+  return Math.abs(ax - bx) + Math.abs(ay - by);
+}
+function chebyshev(ax, ay, bx, by) {
+  return Math.max(Math.abs(ax - bx), Math.abs(ay - by));
+}
+function cellKey(x, y) {
+  return y * CELL_KEY_STRIDE + x;
+}
+// 盤面の長いほうの辺のマス数（ビームなど「端まで」届く技の上限に使う）
+function boardLongSide() {
+  return Math.max(G.boardW, G.boardH);
+}
+function selectedUnit() {
+  for (const u of G.units) {
+    if (u.id === G.selectedId && u.hp > 0) {
+      return u;
+    }
+  }
+  return null;
+}
+
+// =====================================================================
+// 移動範囲・対象マスの計算
+// =====================================================================
+
+// 味方がたどり着けるマス全部（出発点と、通り抜けるだけの味方のマスも含む）
+function reachCells(u) {
+  const dist = new Map();
+  dist.set(cellKey(u.x, u.y), 0);
+  const queue = [{ x: u.x, y: u.y, d: 0 }];
+  const result = [{ x: u.x, y: u.y }];
+  const def = ROLE_DEFS[u.role];
+  while (queue.length > 0) {
+    const cur = queue.shift();
+    for (const d of DIRS) {
+      const nx = cur.x + d.x;
+      const ny = cur.y + d.y;
+      const nd = cur.d + 1;
+      if (!inBoard(nx, ny)) { continue; }
+      if (nd > def.move) { continue; }
+      if (dist.has(cellKey(nx, ny))) { continue; }
+      if (wallAt(nx, ny) || enemyAt(nx, ny) || parabolaAt(nx, ny) || isBaseAt(nx, ny) || isPlayerBaseAt(nx, ny)) { continue; }
+      dist.set(cellKey(nx, ny), nd);
+      queue.push({ x: nx, y: ny, d: nd });
+      result.push({ x: nx, y: ny });
+    }
+  }
+  return result;
+}
+
+// 味方の移動できるマス（味方の上は通れるが止まれない。敵・パラボラ・拠点は通れない）
+function moveRange(u) {
+  return reachCells(u).filter(function (c) {
+    if (c.x === u.x && c.y === u.y) { return false; }
+    if (unitAt(c.x, c.y)) { return false; }
+    return true;
+  });
+}
+
+
+// 上下左右の隣のマス
+function adjacentCells(u) {
+  const list = [];
+  for (const d of DIRS) {
+    if (inBoard(u.x + d.x, u.y + d.y) && !wallAt(u.x + d.x, u.y + d.y)) {
+      list.push({ x: u.x + d.x, y: u.y + d.y });
+    }
+  }
+  return list;
+}
+
+// 上下左右の直線のマス（maxStepsマスまで）
+function lineCells(u, maxSteps) {
+  const list = [];
+  for (const d of DIRS) {
+    for (let s = 1; s <= maxSteps; s++) {
+      const x = u.x + d.x * s;
+      const y = u.y + d.y * s;
+      if (!inBoard(x, y)) { break; }
+      if (wallAt(x, y)) { break; }   // 壁から先には届かない
+      list.push({ x: x, y: y });
+    }
+  }
+  return list;
+}
+
+// (cx,cy)から周囲radiusマス（正方形）のマス
+function squareCells(cx, cy, radius) {
+  const list = [];
+  for (let oy = -radius; oy <= radius; oy++) {
+    for (let ox = -radius; ox <= radius; ox++) {
+      if (inBoard(cx + ox, cy + oy)) {
+        list.push({ x: cx + ox, y: cy + oy });
+      }
+    }
+  }
+  return list;
+}
+
+// (cx,cy)から距離distance以内（ひし形）のマス
+function diamondCells(cx, cy, distance) {
+  const list = [];
+  for (let y = 0; y < G.boardH; y++) {
+    for (let x = 0; x < G.boardW; x++) {
+      if (manhattan(cx, cy, x, y) <= distance) {
+        list.push({ x: x, y: y });
+      }
+    }
+  }
+  return list;
+}
+
+// 一覧のうち、敵か拠点がいるマスだけ
+function hostileCellsIn(list) {
+  return list.filter(function (c) { return isHostileAt(c.x, c.y); });
+}
+
+// 今選んでいる技（通常攻撃も含む）の範囲を求める。
+// range: 赤で出す範囲 / targets: 黄色で光らせる当てられるもの / clickable: クリックで決定できるマス
+function skillInfo(u, mode) {
+  const info = { range: [], targets: [], clickable: [] };
+  if (mode === "attack") {
+    info.range = adjacentCells(u);
+    info.targets = hostileCellsIn(info.range);
+    info.clickable = info.targets;
+  } else if (mode === "small") {
+    if (u.role === "breaker") {
+      // 向きのマスならどこを押してもその向きに撃つ（範囲の中は全部貫通）
+      info.range = lineCells(u, BIBEAM_RANGE);
+      info.targets = hostileCellsIn(info.range);
+      info.clickable = info.range;
+    } else if (u.role === "guard") {
+      info.range = adjacentCells(u);
+      info.targets = info.range.filter(function (c) { return enemyAt(c.x, c.y); });
+      info.clickable = info.targets;
+    } else if (u.role === "support") {
+      info.range = diamondCells(u.x, u.y, HEAL_RANGE);   // 自分のマスも入っているので、自分も回復できる
+      info.targets = info.range.filter(function (c) { return healRefAt(c.x, c.y); });
+      info.clickable = info.targets;
+    }
+  } else if (mode === "big") {
+    if (u.role === "breaker") {
+      // 直線上ならどこをクリックしてもその向きに撃つ
+      info.range = lineCells(u, boardLongSide());
+      info.targets = hostileCellsIn(info.range);
+      info.clickable = info.range;
+    } else if (u.role === "guard") {
+      // 範囲内ならどこをクリックしても発動
+      info.range = squareCells(u.x, u.y, BLAST_RADIUS);
+      info.targets = hostileCellsIn(info.range);
+      info.clickable = info.range;
+    } else if (u.role === "support") {
+      // 赤は選べるマス。緑はカーソルを置いたマスの回復範囲、黄色はその中の味方とパラボラ
+      info.range = diamondCells(u.x, u.y, AREA_HEAL_RANGE);
+      info.clickable = info.range;
+      let focus = hoverCell;
+      if (pending && pending.unitId === u.id && pending.mode === mode) {
+        focus = pending;
+      }
+      if (focus && containsCell(info.range, focus.x, focus.y)) {
+        info.healBlast = squareCells(focus.x, focus.y, AREA_HEAL_RADIUS);
+        info.targets = info.healBlast.filter(function (c) { return healRefAt(c.x, c.y); });
+      }
+    }
+  }
+  return info;
+}
+
+// 味方 u が今いる場所から、マス(tx,ty)の敵か敵拠点に当てられるコマンドの一覧（ゲージが足りる技だけ）
+// 返すのは [{ mode, x, y }]。x,y はそのコマンドでクリックするマス（ビームなら向きのマス）
+function reachableModes(u, tx, ty) {
+  const list = [];
+  if (!isHostileAt(tx, ty)) { return list; }
+  for (const mode of ["attack", "small", "big"]) {
+    if (u.gauge < skillCost(mode)) { continue; }
+    const cell = clickCellHitting(u, mode, tx, ty);
+    if (cell) { list.push({ mode: mode, x: cell.x, y: cell.y }); }
+  }
+  return list;
+}
+// そのコマンドで(tx,ty)に当たる、クリックするマス（そのマスそのものを先に探す。なければnull）
+function clickCellHitting(u, mode, tx, ty) {
+  const clickable = skillInfo(u, mode).clickable;
+  let found = null;
+  for (const c of clickable) {
+    let hit = false;
+    for (const h of skillHits(u, mode, c.x, c.y)) {
+      if (h.x === tx && h.y === ty && !h.heal) { hit = true; }
+    }
+    if (!hit) { continue; }
+    if (c.x === tx && c.y === ty) { return c; }
+    if (!found) { found = c; }
+  }
+  return found;
+}
+
+// 今のモードでクリックして決定できるマスの一覧
+function targetCells() {
+  const list = [];
+  if (G.mode === "parabola") {
+    for (let y = 0; y < G.boardH; y++) {
+      for (let x = 0; x < G.boardW; x++) {
+        if (!isBlocked(x, y) && tutorialAllows("parabola", x, y)) {
+          list.push({ x: x, y: y });
+        }
+      }
+    }
+    return list;
+  }
+  const u = selectedUnit();
+  if (!u) {
+    return list;
+  }
+  return skillInfo(u, G.mode).clickable;
+}
+
+function containsCell(list, x, y) {
+  for (const c of list) {
+    if (c.x === x && c.y === y) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// =====================================================================
+// 移動ルート
+// =====================================================================
+
+// 味方が通れるマスか（味方の上は通れる。敵・パラボラ・拠点は通れない）
+function canPass(x, y) {
+  if (!inBoard(x, y)) { return false; }
+  if (wallAt(x, y)) { return false; }
+  if (enemyAt(x, y)) { return false; }
+  if (parabolaAt(x, y)) { return false; }
+  if (isBaseAt(x, y)) { return false; }
+  if (isPlayerBaseAt(x, y)) { return false; }
+  return true;
+}
+
+// (sx,sy)から(tx,ty)までの最短ルート。maxStepsマス以内、avoidに入っているマスは通らない。
+// 見つかれば出発点を含まないマスの列を、なければnullを返す
+function shortestPath(sx, sy, tx, ty, maxSteps, avoid) {
+  if (sx === tx && sy === ty) { return []; }
+  const prev = new Map();
+  prev.set(cellKey(sx, sy), null);
+  const queue = [{ x: sx, y: sy, d: 0 }];
+  while (queue.length > 0) {
+    const cur = queue.shift();
+    if (cur.d >= maxSteps) { continue; }
+    for (const d of DIRS) {
+      const nx = cur.x + d.x;
+      const ny = cur.y + d.y;
+      if (!canPass(nx, ny)) { continue; }
+      if (prev.has(cellKey(nx, ny))) { continue; }
+      if (containsCell(avoid, nx, ny)) { continue; }
+      prev.set(cellKey(nx, ny), { x: cur.x, y: cur.y });
+      if (nx === tx && ny === ty) {
+        // ゴールから出発点まで逆にたどって並べ直す
+        const result = [];
+        let c = { x: nx, y: ny };
+        while (c && !(c.x === sx && c.y === sy)) {
+          result.unshift(c);
+          c = prev.get(cellKey(c.x, c.y));
+        }
+        return result;
+      }
+      queue.push({ x: nx, y: ny, d: cur.d + 1 });
+    }
+  }
+  return null;
+}
+
+function unitById(id) {
+  for (const u of G.units) {
+    if (u.id === id && u.hp > 0) {
+      return u;
+    }
+  }
+  return null;
+}
+
+// このターンに立てるマス（最初にいた場所から見た移動範囲と、最初にいた場所）
+// 仮の移動では、この中なら何度でも動き直せる。今いるマスは除く
+function tentativeRange(u) {
+  const origin = u.moveFrom || { x: u.x, y: u.y };
+  const nowX = u.x;
+  const nowY = u.y;
+  // 最初にいた場所に置いて移動範囲を数える（今いるマスは空いているものとして数える）
+  u.x = origin.x;
+  u.y = origin.y;
+  const list = moveRange(u);
+  u.x = nowX;
+  u.y = nowY;
+  // 最初にいた場所にも戻れる（ほかの味方が入っていなければ）
+  if (!(origin.x === nowX && origin.y === nowY) && !unitAt(origin.x, origin.y)) {
+    list.push({ x: origin.x, y: origin.y });
+  }
+  return list.filter(function (c) { return !(c.x === nowX && c.y === nowY); });
+}
+
+// 仮の移動：その場所へ、今いる場所からの一番短い道を歩いて動く（まだ確定しない。攻撃・技・待機を選んだときに位置が決まる）
+// 最初にいた場所へ戻ったときは、動いていない状態に戻す
+function tentativeMove(u, x, y) {
+  if (!u.moveFrom) {
+    u.moveFrom = { x: u.x, y: u.y };
+  }
+  rangeEnemyId = -1;   // 味方を動かしたら、出していた敵の範囲を消す
+  pending = null;
+  G.mode = "none";
+  // 歩く絵を出す（TENTATIVE_MOVE_MS が0なら一瞬）。歩いている間は操作を受け付けず、歩き終わったらコマンドを出す
+  if (TENTATIVE_MOVE_MS > 0) {
+    let walk = null;
+    const route = shortestPath(u.x, u.y, x, y, G.boardW * G.boardH, []);
+    if (route) { walk = [{ x: u.x, y: u.y }].concat(route); }
+    if (walk) {
+      anim = { id: u.id, path: walk, start: nowMs(), stepMs: TENTATIVE_MOVE_MS };
+      later((walk.length - 1) * TENTATIVE_MOVE_MS, function () {});   // 歩き終わったら画面を更新する
+    }
+  }
+  u.x = x;
+  u.y = y;
+  if (x === u.moveFrom.x && y === u.moveFrom.y) {
+    u.moved = false;
+    u.moveFrom = null;
+    G.menuOpen = true;   // 元の場所に戻っても、コマンドメニューは出したまま（選んだらいつも出す）
+  } else {
+    u.moved = true;
+    G.menuOpen = true;   // 動いたらコマンドメニューを出す（まだ動き直せる）
+  }
+}
+
+function isAnimating() {
+  if (!anim) { return false; }
+  if (nowMs() - anim.start >= (anim.path.length - 1) * anim.stepMs) {
+    anim = null;
+    return false;
+  }
+  return true;
+}
+
+// =====================================================================
+// ダメージと押し出し
+// =====================================================================
+
+// そのマスの敵か拠点にダメージ。当たったらtrue
+function damageAt(x, y, dmg) {
+  const e = enemyAt(x, y);
+  if (e) {
+    e.hp -= dmg;
+    return true;
+  }
+  if (isBaseAt(x, y)) {
+    G.base.hp -= dmg;
+    return true;
+  }
+  return false;
+}
+
+// 敵を(dx,dy)の向きにdistマス押す。ふさがっていたらそこで止まる
+function pushEnemy(e, dx, dy, dist) {
+  for (let i = 0; i < dist; i++) {
+    const nx = e.x + dx;
+    const ny = e.y + dy;
+    if (!inBoard(nx, ny)) { break; }
+    if (isBlocked(nx, ny)) { break; }
+    e.x = nx;
+    e.y = ny;
+  }
+}
+
+// 倒れたものを取り除き、勝敗を判定する
+function cleanup() {
+  // 倒れたものは、消える前に撃破エフェクトを出す
+  for (const e of G.enemies) {
+    if (e.hp <= 0) { addFx("ko", KO_FADE_MS, { x: e.x, y: e.y }); }
+  }
+  for (const pb of G.parabolas) {
+    if (pb.hp <= 0) { addFx("ko", KO_FADE_MS, { x: pb.x, y: pb.y }); }
+  }
+  for (const u of G.units) {
+    if (u.hp <= 0 && !u.downLogged) { addFx("ko", KO_FADE_MS, { x: u.x, y: u.y }); }
+  }
+  const beforeEnemies = G.enemies.length;
+  G.enemies = G.enemies.filter(function (e) { return e.hp > 0; });
+  const killed = beforeEnemies - G.enemies.length;
+  if (killed > 0) {
+    addLog("敵を" + killed + "体倒した");
+  }
+  const beforeParabolas = G.parabolas.length;
+  G.parabolas = G.parabolas.filter(function (p) { return p.hp > 0; });
+  if (G.parabolas.length < beforeParabolas) {
+    addLog("パラボラが" + (beforeParabolas - G.parabolas.length) + "個壊された");
+  }
+  for (const u of G.units) {
+    if (u.hp <= 0 && !u.downLogged) {
+      u.downLogged = true;
+      addLog(ROLE_DEFS[u.role].name + "が倒れた");
+    }
+  }
+  if (G.base.hp <= 0) {
+    G.base.hp = 0;
+    G.phase = "win";
+    addLog("拠点を破壊した。勝利");
+    return;
+  }
+  // チュートリアルは敵を全部倒したらクリア
+  if (G.def.clearOnAllEnemiesDown && G.enemies.length === 0) {
+    G.phase = "win";
+    G.tutStep = "clear";
+    addLog("チュートリアルクリア");
+    return;
+  }
+  let alive = 0;
+  for (const u of G.units) {
+    if (u.hp > 0) { alive++; }
+  }
+  if (alive === 0) {
+    G.phase = "lose";
+    addLog("味方が全滅した。敗北");
+    return;
+  }
+  if (G.playerBase.hp <= 0) {
+    G.playerBase.hp = 0;
+    G.phase = "lose";
+    addLog("味方の拠点が壊された。敗北");
+  }
+}
+
+// エフェクトを1つ足す（startOffset ms 後に始まる）
+function addFx(kind, dur, data, startOffset) {
+  let offset = 0;
+  if (startOffset) { offset = startOffset; }
+  const f = { kind: kind, start: nowMs() + offset, dur: dur };
+  for (const k in data) { f[k] = data[k]; }
+  fx.push(f);
+}
+// エフェクト中か（操作を止める）
+function isBusy() {
+  if (skillRunning) { return true; }
+  if (nowMs() < busyUntil) { return true; }
+  return isAnimating();
+}
+// ダメージ（回復）数字と当たった光を出す
+function addHitFx(x, y, amount, heal) {
+  if (heal) {
+    addFx("popup", DAMAGE_POPUP_MS, { x: x, y: y, text: "+" + amount, color: COLORS.popupHeal });
+  } else {
+    addFx("flash", HIT_FLASH_MS, { x: x, y: y });
+    addFx("popup", DAMAGE_POPUP_MS, { x: x, y: y, text: "-" + amount, color: COLORS.popupDamage });
+  }
+}
+// 本当の時刻
+function realMs() {
+  if (typeof performance !== "undefined") {
+    return performance.now();
+  }
+  return Date.now();
+}
+// ゲーム内の時刻。ヒットストップの間は止まり、止めた分だけ後ろにずれる
+let clockOffset = 0;     // これまでに止めた時間の合計
+let freezeEndReal = 0;   // 止めている間の終わり（本当の時刻）
+let freezeGame = 0;      // 止めた瞬間のゲーム内の時刻
+function nowMs() {
+  const r = realMs();
+  if (r < freezeEndReal) {
+    return freezeGame;
+  }
+  return r - clockOffset;
+}
+// ヒットストップ：ゲーム内の時間を ms だけ止める（止めている最中なら延ばす）
+function startHitstop(ms) {
+  if (ms <= 0) { return; }
+  const r = realMs();
+  if (r < freezeEndReal) {
+    freezeEndReal += ms;
+  } else {
+    freezeGame = nowMs();
+    freezeEndReal = r + ms;
+  }
+  clockOffset += ms;
+}
+
+// =====================================================================
+// 味方の行動
+// =====================================================================
+
+// 行動を終える
+function finishAction(u) {
+  u.acted = true;
+  u.moved = true;
+  G.selectedId = -1;
+  G.mode = "none";
+  G.menuOpen = false;
+  cleanup();
+}
+
+// 技（通常攻撃も含む）が誰にどれだけ効くかを計算する。盤面は変えない。
+// 返すのは [{ x, y, amount, heal, push }]。heal=true は回復、push は押し出し { dx, dy, dist }
+function skillHits(u, mode, x, y) {
+  const hits = [];
+  // そのマスに敵か拠点がいれば、ダメージとして足す
+  function addHostile(cx, cy, amount, push) {
+    if (inBoard(cx, cy) && isHostileAt(cx, cy)) {
+      hits.push({ x: cx, y: cy, amount: amount, heal: false, push: push });
+    }
+  }
+  if (mode === "attack") {
+    addHostile(x, y, ROLE_DEFS[u.role].atk, null);
+  } else if (mode === "small") {
+    if (u.role === "breaker") {
+      // 押したマスの向きに、BIBEAM_RANGE マス先まで（壁で止まる）全部
+      const dx = Math.sign(x - u.x);
+      const dy = Math.sign(y - u.y);
+      for (let st = 1; st <= BIBEAM_RANGE; st++) {
+        if (!inBoard(u.x + dx * st, u.y + dy * st)) { break; }
+        if (wallAt(u.x + dx * st, u.y + dy * st)) { break; }
+        addHostile(u.x + dx * st, u.y + dy * st, BIBEAM_DAMAGE, null);
+      }
+    } else if (u.role === "guard") {
+      if (enemyAt(x, y)) {
+        hits.push({ x: x, y: y, amount: PUSH_DAMAGE, heal: false, push: { dx: Math.sign(x - u.x), dy: Math.sign(y - u.y), dist: PUSH_DISTANCE } });
+      }
+    } else if (u.role === "support") {
+      if (healRefAt(x, y)) {
+        hits.push({ x: x, y: y, amount: HEAL_AMOUNT, heal: true, push: null });
+      }
+    }
+  } else if (mode === "big") {
+    if (u.role === "breaker") {
+      // クリックしたマスの向きの直線上の全部
+      const dx = Math.sign(x - u.x);
+      const dy = Math.sign(y - u.y);
+      // 壁に当たったらそこで止まる
+      for (let st = 1; st < boardLongSide(); st++) {
+        if (!inBoard(u.x + dx * st, u.y + dy * st)) { break; }
+        if (wallAt(u.x + dx * st, u.y + dy * st)) { break; }
+        addHostile(u.x + dx * st, u.y + dy * st, BEAM_DAMAGE, null);
+      }
+    } else if (u.role === "guard") {
+      // 周囲の敵（外へ押す）と、範囲内なら拠点
+      for (const e of G.enemies) {
+        if (e.hp > 0 && chebyshev(u.x, u.y, e.x, e.y) <= BLAST_RADIUS) {
+          hits.push({ x: e.x, y: e.y, amount: BLAST_DAMAGE, heal: false, push: { dx: Math.sign(e.x - u.x), dy: Math.sign(e.y - u.y), dist: BLAST_KNOCKBACK } });
+        }
+      }
+      if (chebyshev(u.x, u.y, G.base.x, G.base.y) <= BLAST_RADIUS) {
+        addHostile(G.base.x, G.base.y, BLAST_DAMAGE, null);
+      }
+    } else if (u.role === "support") {
+      // 選んだマスの周りの味方とパラボラ
+      for (const c of squareCells(x, y, AREA_HEAL_RADIUS)) {
+        if (healRefAt(c.x, c.y)) {
+          hits.push({ x: c.x, y: c.y, amount: AREA_HEAL_AMOUNT, heal: true, push: null });
+        }
+      }
+    }
+  }
+  return hits;
+}
+
+// そのマスのHPを持つもの（敵・敵拠点・パラボラ）
+function hpRefAt(x, y) {
+  const e = enemyAt(x, y);
+  if (e) { return e; }
+  if (isBaseAt(x, y)) { return G.base; }
+  const p = parabolaAt(x, y);
+  if (p) { return p; }
+  return null;
+}
+// 回復できるもの（味方かパラボラ。自拠点は回復しない）
+function healRefAt(x, y) {
+  const u = unitAt(x, y);
+  if (u) { return u; }
+  return parabolaAt(x, y);
+}
+// 技が当たる相手（回復なら味方かパラボラ、攻撃なら敵・敵拠点・パラボラ）
+function skillRefAt(h) {
+  if (h.heal) { return healRefAt(h.x, h.y); }
+  return hpRefAt(h.x, h.y);
+}
+function maxHpOf(ref) {
+  if (ref.maxHp) { return ref.maxHp; }
+  return PARABOLA_HP;
+}
+// 表示用の名前
+function nameOf(ref) {
+  if (ref === G.base) { return "敵拠点"; }
+  if (ref.role) { return ROLE_DEFS[ref.role].name; }
+  if (ref.type === "P") { return "パラボラ狙い"; }
+  if (ref.type === "U") { return "ユニット狙い"; }
+  return "パラボラ";
+}
+// 攻撃後のHP
+function hpAfter(ref, hit) {
+  if (hit.heal) {
+    return Math.min(maxHpOf(ref), ref.hp + hit.amount);
+  }
+  return ref.hp - hit.amount;
+}
+
+// 技の効果が出るマス（エフェクト用）
+function skillEffectCells(u, mode, x, y) {
+  if (mode === "small" && u.role === "breaker") {
+    // ビビーム：向きの BIBEAM_RANGE マス先まで（壁で止まる）
+    const dx = Math.sign(x - u.x);
+    const dy = Math.sign(y - u.y);
+    const cells = [];
+    for (let st = 1; st <= BIBEAM_RANGE; st++) {
+      if (!inBoard(u.x + dx * st, u.y + dy * st)) { break; }
+      if (wallAt(u.x + dx * st, u.y + dy * st)) { break; }
+      cells.push({ x: u.x + dx * st, y: u.y + dy * st });
+    }
+    return cells;
+  }
+  if (mode === "big" && u.role === "breaker") {
+    const dx = Math.sign(x - u.x);
+    const dy = Math.sign(y - u.y);
+    const cells = [];
+    for (let st = 1; st < boardLongSide(); st++) {
+      if (!inBoard(u.x + dx * st, u.y + dy * st)) { break; }
+      if (wallAt(u.x + dx * st, u.y + dy * st)) { break; }   // 壁で止まる
+      cells.push({ x: u.x + dx * st, y: u.y + dy * st });
+    }
+    return cells;
+  }
+  if (mode === "big" && u.role === "guard") {
+    return squareCells(u.x, u.y, BLAST_RADIUS);
+  }
+  if (mode === "big" && u.role === "support") {
+    return squareCells(x, y, AREA_HEAL_RADIUS);
+  }
+  return [{ x: x, y: y }];
+}
+
+// ビームの向きの先に壁があるか（演出の長さを決めるため）
+function beamBlocked(u, dx, dy) {
+  for (let st = 1; st < boardLongSide(); st++) {
+    if (!inBoard(u.x + dx * st, u.y + dy * st)) { return false; }
+    if (wallAt(u.x + dx * st, u.y + dy * st)) { return true; }
+  }
+  return false;
+}
+
+// 技のコスト
+function skillCost(mode) {
+  if (mode === "small") { return SMALL_SKILL_COST; }
+  if (mode === "big") { return BIG_SKILL_COST; }
+  return 0;
+}
+// 技の名前
+function skillName(u, mode) {
+  const def = ROLE_DEFS[u.role];
+  if (mode === "small") { return def.smallName; }
+  if (mode === "big") { return def.bigName; }
+  return "通常攻撃";
+}
+
+// 技を実行する（予測と同じ skillHits の結果をそのまま適用する）
+// 流れ：ゲージを払う → 当たる前の演出（踏み込み・ため・落下）→ 当たった瞬間に盤面を変える → 当たった後の演出
+function doSkill(u, mode, x, y) {
+  const hits = skillHits(u, mode, x, y);
+  // 押し出しで位置が変わる前に、当たる相手を先に確定しておく
+  const refs = hits.map(function (h) { return skillRefAt(h); });
+  u.gauge -= skillCost(mode);
+  let costText = "";
+  if (skillCost(mode) > 0) {
+    costText = " (-" + skillCost(mode) + ")";
+  }
+  addLog(ROLE_DEFS[u.role].name + "の「" + skillName(u, mode) + "」" + costText + " " + hits.length + "ヒット");
+  // 行動済みにして選択を外す（盤面の変化は当たった瞬間）
+  u.acted = true;
+  u.moved = true;
+  G.selectedId = -1;
+  G.mode = "none";
+  G.menuOpen = false;
+
+  // まずカメラを、味方と当たるもの全部が入る四角の真ん中へ寄せる（寄り終わってから技を出す）
+  focusCamOnAction(u, hits, x, y);
+  skillRunning = true;   // 演出の時間が決まるまでの隙間も、操作を止める
+  busyUntil = nowMs() + ACTION_CAM_WAIT_MS;
+  later(ACTION_CAM_WAIT_MS, function () {
+    // 大技は、技の名前のカットインを先に出す
+    let preMs = 0;
+    if (mode === "big") {
+      showCutin(skillName(u, mode), ROLE_DEFS[u.role].color);
+      preMs = CUTIN_MS;
+    }
+    busyUntil = nowMs() + preMs;
+    later(preMs, function () {
+      const timing = playSkillLead(u, mode, x, y);   // 当たる前の演出を出し、当たる時刻と全体の長さを受け取る
+      busyUntil = nowMs() + timing.totalMs;
+      later(timing.impactMs, function () {
+        applySkillHits(u, mode, x, y, hits, refs);
+        cleanup();
+      });
+      // 演出が終わったら止めていた操作を戻して、パネルを更新する
+      later(timing.totalMs, function () { skillRunning = false; });
+    });
+  });
+}
+
+// 技が決まったときのカメラ：味方と当たるもの全部がちょうど入る四角の真ん中を、窓の真ん中に映す
+// 何にも当たらないときは、押したマス(x,y)と味方の真ん中
+function focusCamOnAction(u, hits, x, y) {
+  const cells = [{ x: u.x, y: u.y }];
+  if (hits.length === 0) {
+    cells.push({ x: x, y: y });
+  }
+  for (const h of hits) {
+    cells.push({ x: h.x, y: h.y });
+  }
+  let minX = cells[0].x;
+  let maxX = cells[0].x;
+  let minY = cells[0].y;
+  let maxY = cells[0].y;
+  for (const c of cells) {
+    minX = Math.min(minX, c.x);
+    maxX = Math.max(maxX, c.x);
+    minY = Math.min(minY, c.y);
+    maxY = Math.max(maxY, c.y);
+  }
+  centerCamOn((minX + maxX) / 2, (minY + maxY) / 2, true);
+}
+
+// 技の当たる前の演出を出す。{ impactMs: 当たるまで, totalMs: 演出全体 } を返す
+function playSkillLead(u, mode, x, y) {
+  const dx = Math.sign(x - u.x);
+  const dy = Math.sign(y - u.y);
+  if (mode === "big" && u.role === "breaker") {
+    // 光が集まる「ため」
+    addFx("charge", BEAM_CHARGE_MS, { x: u.x, y: u.y });
+    return { impactMs: BEAM_CHARGE_MS, totalMs: BEAM_CHARGE_MS + BEAM_FIRE_MS + BEAM_FADE_MS };
+  }
+  if (mode === "big" && u.role === "guard") {
+    return { impactMs: 0, totalMs: Math.max(BLAST_RING_MS, PUSH_SLIDE_MS) };
+  }
+  if (u.role === "support") {   // 回復・範囲回復はすぐ効いて、粒が立ちのぼる
+    return { impactMs: 0, totalMs: HEAL_PARTICLE_MS };
+  }
+  if (mode === "small" && u.role === "breaker") {
+    // ビビームはため無しで、撃った瞬間に当たる
+    return { impactMs: 0, totalMs: BIBEAM_FIRE_MS };
+  }
+  // 通常攻撃・押し返しは踏み込んでから当たる
+  addFx("lunge", LUNGE_MS, { pieceKind: "unit", id: u.id, dx: dx, dy: dy });
+  let after = HIT_FLASH_MS;
+  if (mode === "small" && u.role === "guard") { after = Math.max(PUSH_ARC_MS, PUSH_SLIDE_MS); }
+  return { impactMs: LUNGE_MS / 2, totalMs: LUNGE_MS / 2 + after };
+}
+
+// 当たった瞬間：盤面を変えて、当たった後の演出を出す
+function applySkillHits(u, mode, x, y, hits, refs) {
+  const dx = Math.sign(x - u.x);
+  const dy = Math.sign(y - u.y);
+  // 技ごとの当たった後の演出
+  if (mode === "big" && u.role === "breaker") {
+    addFx("beam", BEAM_FIRE_MS + BEAM_FADE_MS, { x: u.x, y: u.y, dx: dx, dy: dy, cells: skillEffectCells(u, mode, x, y).length, blocked: beamBlocked(u, dx, dy) });
+    addFx("shake", SHAKE_MS, {});
+  } else if (mode === "big" && u.role === "guard") {
+    addFx("ring", BLAST_RING_MS, { x: u.x, y: u.y });
+    addFx("shake", SHAKE_MS, {});
+  } else if (mode === "big" && u.role === "support") {
+    addFx("areaHeal", HEAL_PARTICLE_MS, { cells: skillEffectCells(u, mode, x, y) });
+    for (const h of hits) {
+      addFx("heal", HEAL_PARTICLE_MS, { x: h.x, y: h.y });
+    }
+  } else if (mode === "small" && u.role === "breaker") {
+    addFx("beam", BIBEAM_FIRE_MS, { x: u.x, y: u.y, dx: dx, dy: dy, cells: skillEffectCells(u, mode, x, y).length, blocked: true, small: true });
+  } else if (mode === "small" && u.role === "guard") {
+    addFx("arc", PUSH_ARC_MS, { x: x, y: y, dx: dx, dy: dy });
+  } else if (mode === "small" && u.role === "support") {
+    addFx("heal", HEAL_PARTICLE_MS, { x: x, y: y });
+  }
+  // 当たった瞬間に時間を止める（技が大きいほど長く。回復は止めない）
+  if (hits.length > 0 && u.role !== "support") {
+    if (mode === "big") {
+      startHitstop(HITSTOP_BIG_MS);
+    } else if (mode === "small") {
+      startHitstop(HITSTOP_SMALL_MS);
+    } else {
+      startHitstop(HITSTOP_ATTACK_MS);
+    }
+  }
+  // HPを変える（押し出しは滑る演出付き）
+  for (let i = 0; i < hits.length; i++) {
+    const ref = refs[i];
+    if (!ref || ref.hp <= 0) { continue; }
+    const before = ref.hp;
+    ref.hp = hpAfter(ref, hits[i]);
+    addHitFx(ref.x, ref.y, Math.abs(ref.hp - before), hits[i].heal);
+    if (hits[i].push && ref.type && ref.hp > 0) {
+      const fromX = ref.x;
+      const fromY = ref.y;
+      pushEnemy(ref, hits[i].push.dx, hits[i].push.dy, hits[i].push.dist);
+      if (ref.x !== fromX || ref.y !== fromY) {
+        addFx("slide", PUSH_SLIDE_MS, { id: ref.id, fromX: fromX, fromY: fromY });
+      }
+    }
+  }
+}
+
+// 今予測を出している技の内容（なければnull）
+// pending は「1回目に押したマス」。押したときの味方と技が今と同じときだけ有効
+function currentForecast() {
+  if (!pending) { return null; }
+  const u = selectedUnit();
+  if (!u || pending.unitId !== u.id || pending.mode !== G.mode) { return null; }
+  const hits = skillHits(u, G.mode, pending.x, pending.y);
+  const rows = [];
+  for (const h of hits) {
+    const ref = skillRefAt(h);
+    if (!ref) { continue; }
+    rows.push({ x: h.x, y: h.y, ref: ref, name: nameOf(ref), before: ref.hp, after: hpAfter(ref, h), max: maxHpOf(ref), heal: h.heal, amount: h.amount, push: h.push });
+  }
+  return { unit: u, mode: G.mode, rows: rows, cost: skillCost(G.mode), x: pending.x, y: pending.y };
+}
+
+function doWait(u) {
+  addLog(ROLE_DEFS[u.role].name + "は待機");
+  finishAction(u);
+}
+
+function placeParabola(x, y) {
+  G.parabolas.push({ x: x, y: y, hp: PARABOLA_HP });
+  G.placedThisTurn++;
+  G.mode = "none";
+  addLog("パラボラを設置 (" + G.parabolas.length + "/" + G.def.parabolaMax + ")");
+  // チュートリアル2：置いたら、砲手を動かす手順へ
+  if (isTutorial2() && G.tutStep === "place") {
+    G.tutStep = "move";
+    G.selectedId = tutorialUnit().id;
+  }
+}
+
+// このターンにまだパラボラを置けるか（演出中かどうかは見ない）
+function parabolaStillPlaceable() {
+  if (G.def.tutorial) { return false; }
+  if (G.placedThisTurn >= PARABOLA_PLACE_PER_TURN) { return false; }
+  if (G.parabolas.length >= G.def.parabolaMax) { return false; }
+  return true;
+}
+
+// 生きている味方が全員行動し終わったか
+// その味方に、敵・敵拠点に当たる行動か、減った味方・パラボラを回復する行動が残っているか
+// （ゲージが足りない技は数えない。移動はここでは見ない）
+function hasUsefulAction(u) {
+  const modes = ["attack"];
+  if (u.gauge >= SMALL_SKILL_COST) { modes.push("small"); }
+  if (u.gauge >= BIG_SKILL_COST) { modes.push("big"); }
+  for (const mode of modes) {
+    for (const c of skillInfo(u, mode).clickable) {
+      for (const h of skillHits(u, mode, c.x, c.y)) {
+        if (!h.heal) { return true; }   // 敵か敵拠点に当たる
+        const r = healRefAt(h.x, h.y);
+        if (r && r.hp < maxHpOf(r)) { return true; }   // 減った味方かパラボラを回復できる
+      }
+    }
+  }
+  return false;
+}
+
+// もうターン終了するしかないか（ターン終了ボタンを光らせる）
+// 生きている味方全員が「行動済み」か「移動済みで、役に立つ行動が残っていない」、そのうえでパラボラも置けない
+// ただし全員が行動済みのときは除く（自分のターンはもう終わっているため）
+function nothingLeftToDo() {
+  if (G.phase !== "player") { return false; }
+  // 全員行動済みのときは光らせない（自動で敵のターンに移るか、トレイの点滅でパラボラを案内しているため）
+  if (allUnitsActed()) { return false; }
+  if (parabolaStillPlaceable()) { return false; }
+  for (const u of G.units) {
+    if (u.hp <= 0 || u.acted) { continue; }
+    if (!u.moved) { return false; }   // まだ動ける
+    // 仮の移動のあとでも、青いマスのどこかへ動き直せば役に立つ行動ができるなら、まだやることがある
+    if (hasUsefulAction(u)) { return false; }
+    const nowX = u.x;
+    const nowY = u.y;
+    let found = false;
+    for (const c of tentativeRange(u)) {
+      u.x = c.x;
+      u.y = c.y;
+      if (hasUsefulAction(u)) { found = true; break; }
+    }
+    u.x = nowX;
+    u.y = nowY;
+    if (found) { return false; }
+  }
+  return true;
+}
+
+function allUnitsActed() {
+  for (const u of G.units) {
+    if (u.hp > 0 && !u.acted) { return false; }
+  }
+  return true;
+}
+
+function canPlaceParabola() {
+  if (G.def.tutorial) { return false; }
+  if (!tutorialAllows("parabolaPick", 0, 0)) { return false; }
+  if (G.phase !== "player") { return false; }
+  if (isBusy()) { return false; }
+  if (G.placedThisTurn >= PARABOLA_PLACE_PER_TURN) { return false; }
+  if (G.parabolas.length >= G.def.parabolaMax) { return false; }
+  return true;
+}
+
+// =====================================================================
+// 敵の行動
+// =====================================================================
+
+// 敵が狙う相手を決める（P:パラボラ優先、なければ味方。U:味方）
+function chooseTarget(e) {
+  let candidates = [];
+  if (e.type === "P" && G.parabolas.length > 0) {
+    candidates = G.parabolas.filter(function (p) { return p.hp > 0; });
+  } else {
+    // 生きている味方と、味方の拠点のうち近いほう
+    candidates = G.units.filter(function (u) { return u.hp > 0; });
+    if (G.hasPlayerBase && G.playerBase.hp > 0) {
+      candidates.push(G.playerBase);
+    }
+  }
+  let best = null;
+  let bestDist = Infinity;
+  for (const c of candidates) {
+    const d = manhattan(e.x, e.y, c.x, c.y);
+    if (d < bestDist) {
+      bestDist = d;
+      best = c;
+    }
+  }
+  return best;
+}
+
+// 狙う相手の隣までの距離を、盤面全体について求める（敵どうしは通り抜けられる前提）
+function distanceField(target) {
+  const field = new Map();
+  const queue = [];
+  for (const d of DIRS) {
+    const x = target.x + d.x;
+    const y = target.y + d.y;
+    if (!inBoard(x, y)) { continue; }
+    if (wallAt(x, y) || unitAt(x, y) || parabolaAt(x, y) || isBaseAt(x, y) || isPlayerBaseAt(x, y)) { continue; }
+    field.set(cellKey(x, y), 0);
+    queue.push({ x: x, y: y, d: 0 });
+  }
+  while (queue.length > 0) {
+    const cur = queue.shift();
+    for (const d of DIRS) {
+      const nx = cur.x + d.x;
+      const ny = cur.y + d.y;
+      if (!inBoard(nx, ny)) { continue; }
+      if (field.has(cellKey(nx, ny))) { continue; }
+      if (wallAt(nx, ny) || unitAt(nx, ny) || parabolaAt(nx, ny) || isBaseAt(nx, ny) || isPlayerBaseAt(nx, ny)) { continue; }
+      field.set(cellKey(nx, ny), cur.d + 1);
+      queue.push({ x: nx, y: ny, d: cur.d + 1 });
+    }
+  }
+  return field;
+}
+
+function fieldValue(field, x, y) {
+  if (field.has(cellKey(x, y))) {
+    return field.get(cellKey(x, y));
+  }
+  return Infinity;
+}
+
+// 隣にいる攻撃できる相手を探す
+function adjacentVictim(e, target) {
+  if (target && manhattan(e.x, e.y, target.x, target.y) === 1) {
+    return target;
+  }
+  if (e.type === "P") {
+    for (const d of DIRS) {
+      const p = parabolaAt(e.x + d.x, e.y + d.y);
+      if (p) { return p; }
+    }
+  }
+  for (const d of DIRS) {
+    const u = unitAt(e.x + d.x, e.y + d.y);
+    if (u) { return u; }
+  }
+  // 隣に味方の拠点があれば殴る
+  if (G.playerBase.hp > 0 && manhattan(e.x, e.y, G.playerBase.x, G.playerBase.y) === 1) {
+    return G.playerBase;
+  }
+  return null;
+}
+
+// 敵が次のターンに行ける可能性のあるマス（移動力の中で、ふさがっているマスを通らずに行けるところ）
+// 実際の敵は狙った相手へまっすぐ向かうので、これは「ここまでは来るかもしれない」最大の範囲
+function enemyMoveRange(e) {
+  const dist = new Map();
+  dist.set(cellKey(e.x, e.y), 0);
+  const queue = [{ x: e.x, y: e.y }];
+  const list = [];
+  while (queue.length > 0) {
+    const cur = queue.shift();
+    const d = dist.get(cellKey(cur.x, cur.y));
+    if (d >= ENEMY_MOVE) { continue; }
+    for (const dir of DIRS) {
+      const nx = cur.x + dir.x;
+      const ny = cur.y + dir.y;
+      if (!inBoard(nx, ny)) { continue; }
+      if (dist.has(cellKey(nx, ny))) { continue; }
+      if (isBlocked(nx, ny)) { continue; }   // 実際の敵の動き（planEnemy）と同じ判定
+      dist.set(cellKey(nx, ny), d + 1);
+      list.push({ x: nx, y: ny });
+      queue.push({ x: nx, y: ny });
+    }
+  }
+  return list;
+}
+
+// 敵の攻撃が届くかもしれないマス（今の位置と移動範囲の、すぐ外側1マス。壁・ほかの敵・敵拠点は除く）
+function enemyAttackRing(e, moveCells) {
+  const inside = new Set([cellKey(e.x, e.y)]);
+  for (const c of moveCells) { inside.add(cellKey(c.x, c.y)); }
+  const ring = [];
+  const seen = new Set();
+  const from = [{ x: e.x, y: e.y }].concat(moveCells);
+  for (const c of from) {
+    for (const dir of DIRS) {
+      const nx = c.x + dir.x;
+      const ny = c.y + dir.y;
+      const k = cellKey(nx, ny);
+      if (!inBoard(nx, ny) || inside.has(k) || seen.has(k) || wallAt(nx, ny)) { continue; }
+      seen.add(k);
+      // ほかの敵と敵拠点は殴らないので、赤くしない
+      if (enemyAt(nx, ny) || isBaseAt(nx, ny)) { continue; }
+      ring.push({ x: nx, y: ny });
+    }
+  }
+  return ring;
+}
+
+// 範囲を見せる敵（クリック／タップで選んだ敵。倒されていたら出さない）
+// 技で狙っている間・パラボラを置いている間・味方のターン以外は出さない
+function enemyForRange() {
+  if (rangeEnemyId < 0) { return null; }
+  if (G.phase !== "player" || G.mode !== "none" || trayDrag) { return null; }
+  for (const e of G.enemies) {
+    if (e.id === rangeEnemyId) { return e; }
+  }
+  return null;
+}
+
+// 敵の動きを決めて、位置を確定する。歩いたルートと、攻撃する相手を返す（攻撃はまだしない）
+function planEnemy(e) {
+  const target = chooseTarget(e);
+  const path = [{ x: e.x, y: e.y }];
+  if (target && manhattan(e.x, e.y, target.x, target.y) > 1) {
+    // 相手に近づく
+    const field = distanceField(target);
+    for (let step = 0; step < ENEMY_MOVE; step++) {
+      const cur = fieldValue(field, e.x, e.y);
+      let best = null;
+      let bestVal = cur;
+      for (const d of DIRS) {
+        const nx = e.x + d.x;
+        const ny = e.y + d.y;
+        if (!inBoard(nx, ny)) { continue; }
+        if (isBlocked(nx, ny)) { continue; }
+        const v = fieldValue(field, nx, ny);
+        if (v < bestVal) {
+          bestVal = v;
+          best = { x: nx, y: ny };
+        }
+      }
+      if (!best) { break; }
+      e.x = best.x;
+      e.y = best.y;
+      path.push({ x: e.x, y: e.y });
+      if (manhattan(e.x, e.y, target.x, target.y) === 1) { break; }
+    }
+  }
+  return { path: path, victim: adjacentVictim(e, target) };
+}
+
+// 時間をおいて処理を呼ぶ。最初からやり直していたら呼ばない
+// ゲーム内の時間で ms 後に呼ぶ（ヒットストップで止まった分は待つ）
+function later(ms, fn) {
+  const token = runToken;
+  const target = nowMs() + ms;
+  function check() {
+    if (token !== runToken) { return; }
+    const remain = target - nowMs();
+    if (remain > 0) {
+      setTimeout(check, remain);
+      return;
+    }
+    fn();
+    refreshUIIfReady();
+  }
+  setTimeout(check, ms);
+}
+
+// 敵のターンを始める。敵は1体ずつ順番に動く
+function startEnemyPhase() {
+  G.phase = "enemy";
+  G.menuOpen = false;
+  showBanner("敵のターン", true);
+  enemyQueue = G.enemies.map(function (e) { return e.id; });
+  addLog("敵のターン");
+  // 最初に動く敵を窓の真ん中に映す（帯が出ている間に動き終わる）
+  for (const e of G.enemies) {
+    if (e.hp > 0) {
+      centerCamOn(e.x, e.y, true);
+      break;
+    }
+  }
+  // 「敵のターン」の帯が消えきってから、1体目を動かす（帯の時間と同じ定数で結ぶ）
+  later(PHASE_BANNER_MS + ENEMY_START_GAP_MS, runNextEnemy);
+}
+
+// 次の敵を1体動かす。いなければ敵のターンを終える
+function runNextEnemy() {
+  while (enemyQueue.length > 0) {
+    const id = enemyQueue.shift();
+    let e = null;
+    for (const cand of G.enemies) {
+      if (cand.id === id && cand.hp > 0) { e = cand; }
+    }
+    if (!e) { continue; }
+    // 動き出す前の位置で、移動範囲（青）と攻撃範囲（赤）を出す。歩いている間も出したまま
+    const moveCells = enemyMoveRange(e);
+    enemyTurnRange = { move: moveCells, attack: enemyAttackRing(e, moveCells) };
+    const plan = planEnemy(e);   // ここで敵の位置が行き先に決まる
+    // 歩くルートと殴る相手が窓の外なら、カメラを寄せて、寄せ終わってから歩き出す
+    const watch = plan.path.slice();
+    if (plan.victim) { watch.push({ x: plan.victim.x, y: plan.victim.y }); }
+    let camWait = 0;
+    if (ensureCellsVisible(watch, true)) {
+      camWait = CAMERA_MOVE_MS;
+    }
+    enemyAnim = { id: e.id, path: plan.path, start: nowMs() + camWait };
+    const walkMs = (plan.path.length - 1) * ENEMY_STEP_MS;
+    // 歩き終わってから攻撃する
+    later(camWait + walkMs, function () {
+      enemyAnim = null;
+      if (!plan.victim || plan.victim.hp <= 0) {
+        enemyTurnRange = null;   // 殴る相手がいなければ、歩き終わったところで範囲を消す
+        later(ENEMY_TURN_GAP_MS, runNextEnemy);
+        return;
+      }
+      // 踏み込んで、半分の時点で当たる
+      addFx("lunge", LUNGE_MS, { pieceKind: "enemy", id: e.id, dx: Math.sign(plan.victim.x - e.x), dy: Math.sign(plan.victim.y - e.y) });
+      later(LUNGE_MS / 2, function () {
+        plan.victim.hp -= ENEMY_ATK;
+        addHitFx(plan.victim.x, plan.victim.y, ENEMY_ATK, false);
+        startHitstop(HITSTOP_ATTACK_MS);
+        cleanup();
+        enemyTurnRange = null;   // 殴り終わったら範囲を消す
+        if (G.phase !== "enemy") { return; }   // 負けたらここで止まる
+        later(ENEMY_ATTACK_PAUSE_MS, runNextEnemy);
+      });
+    });
+    return;
+  }
+  enemyTurnRange = null;   // 全員動き終わったら消す
+  finishEnemyPhase();
+}
+
+// 敵がみんな動き終わったら、湧きと次のターンの準備をする
+function finishEnemyPhase() {
+  if (!G.def.tutorial && G.def.spawnInterval > 0 && G.turn % G.def.spawnInterval === 0) {
+    spawnEnemies();
+  }
+  G.turn++;
+  G.placedThisTurn = 0;
+  rangeEnemyId = -1;   // 前のターンに出していた敵の範囲は消す
+  for (const u of G.units) {
+    u.moved = false;
+    u.acted = false;
+    u.moveFrom = null;   // 前のターンの移動は戻せない
+  }
+  G.phase = "player";
+  addLog("ターン" + G.turn + " 開始");
+  showBanner("味方のターン", false);
+  centerCamOnFirstAlly(true);   // 最初に動く味方へ寄る
+  chargeUnits();
+  if (isGuided()) {
+    tutorialNextRound();
+  }
+}
+
+// パラボラ(px,py)の補給が、マス(x,y)に届くか（ななめも1マスと数える）
+function inSupplyRange(px, py, x, y) {
+  return Math.max(Math.abs(px - x), Math.abs(py - y)) <= PARABOLA_SUPPLY_RANGE;
+}
+
+// エネルギーの送り元（生きているパラボラと、味方の拠点）と、それぞれが送る量
+// range：届くマス数（パラボラは PARABOLA_SUPPLY_RANGE。自拠点は -1 で、どこにいても届く）
+function chargeSources() {
+  const list = [];
+  for (const p of G.parabolas) {
+    if (p.hp > 0) {
+      list.push({ x: p.x, y: p.y, amount: PARABOLA_CHARGE_PER_TURN, range: PARABOLA_SUPPLY_RANGE });
+    }
+  }
+  if (G.hasPlayerBase && G.playerBase.hp > 0) {
+    list.push({ x: G.playerBase.x, y: G.playerBase.y, amount: PLAYER_BASE_CHARGE_PER_TURN, range: -1 });
+  }
+  return list;
+}
+
+// 味方 u に届く送り元だけを返す
+function sourcesReaching(u, sources) {
+  return sources.filter(function (src) {
+    if (src.range < 0) { return true; }
+    return inSupplyRange(src.x, src.y, u.x, u.y);
+  });
+}
+
+// 味方のターンの始まりに、生きている味方全員が同じ量を受け取る（上限なし）
+// ゲージの数値はすぐ増やす。見た目は、送り元から線がつながってビーと流れる間に伸び、流し終わったら合計を出す
+function chargeUnits() {
+  const sources = chargeSources();
+  if (sources.length === 0) { return; }
+  const flowStart = CHARGE_LINK_DELAY_MS + CHARGE_LINK_GROW_MS;   // 流し始め（線がつながった瞬間）
+  const flowEnd = flowStart + CHARGE_LINK_FLOW_MS;                // 流し終わり（合計を出す）
+  const linkDur = CHARGE_LINK_GROW_MS + CHARGE_LINK_FLOW_MS + CHARGE_LINK_FADE_MS;
+  const now = nowMs();
+  const log = [];
+  for (const u of G.units) {
+    if (u.hp <= 0) { continue; }
+    // この味方に届く送り元の分だけ受け取る（範囲の外のパラボラからは線もつながない）
+    const reach = sourcesReaching(u, sources);
+    let add = 0;
+    for (const src of reach) { add += src.amount; }
+    log.push(ROLE_DEFS[u.role].label + "+" + add);
+    if (add <= 0) { continue; }
+    const before = u.gauge;
+    u.gauge += add;
+    // 見た目のゲージは、流している間に before から u.gauge まで伸ばす
+    u.chargeAnim = { from: before, to: u.gauge, start: now + flowStart, end: now + flowEnd };
+    // 届く送り元から、いっせいに線をつなぐ
+    for (const src of reach) {
+      addFx("link", linkDur, { sx: src.x, sy: src.y, tx: u.x, ty: u.y }, CHARGE_LINK_DELAY_MS);
+    }
+    addFx("popup", CHARGE_TOTAL_POPUP_MS, { x: u.x, y: u.y, text: "+" + add, color: COLORS.chargeText, fontRate: CHARGE_TOTAL_FONT_RATE }, flowEnd);
+    // 小技・大技の分を超えたら、合計のあとで知らせる（大技を優先）
+    if (before < BIG_SKILL_COST && u.gauge >= BIG_SKILL_COST) {
+      addFx("popup", GAUGE_READY_MS, { x: u.x, y: u.y, text: "大技OK", color: COLORS.ready }, flowEnd + CHARGE_READY_GAP_MS);
+    } else if (before < SMALL_SKILL_COST && u.gauge >= SMALL_SKILL_COST) {
+      addFx("popup", GAUGE_READY_MS, { x: u.x, y: u.y, text: "小技OK", color: COLORS.ready }, flowEnd + CHARGE_READY_GAP_MS);
+    }
+  }
+  // 線が消えるまでは操作を止める
+  const total = CHARGE_LINK_DELAY_MS + linkDur;
+  busyUntil = Math.max(busyUntil, now + total);
+  chargeUntil = now + total;
+  later(total, function () {});   // 終わったら画面を更新する（later が更新を呼ぶ）
+  addLog("チャージ " + log.join(" "));
+}
+
+// 見た目のゲージ（小数あり）。流している間は前の値から新しい値へだんだん伸びる
+function shownGaugeExact(u) {
+  const a = u.chargeAnim;
+  if (!a) { return u.gauge; }
+  const now = nowMs();
+  if (now >= a.end) { return u.gauge; }
+  if (now <= a.start) { return a.from; }
+  const rate = (now - a.start) / (a.end - a.start);
+  return a.from + (a.to - a.from) * rate;
+}
+
+// 文字で出す見た目のゲージ（整数）
+function shownGauge(u) {
+  return Math.floor(shownGaugeExact(u));
+}
+
+// 合計を出した直後か（0〜1：出した瞬間が1で、だんだん0へ）。駒のゲージをふくらませるのに使う
+function gaugePopRate(u) {
+  const a = u.chargeAnim;
+  if (!a) { return 0; }
+  const passed = nowMs() - a.end;
+  if (passed >= 0 && passed < CHARGE_GAUGE_POP_MS) {
+    return 1 - passed / CHARGE_GAUGE_POP_MS;
+  }
+  return 0;
+}
+
+// 流している最中か（駒のゲージを線の色で光らせる）
+function gaugeFlowing(u) {
+  const a = u.chargeAnim;
+  if (!a) { return false; }
+  const now = nowMs();
+  return now > a.start && now < a.end;
+}
+
+// 拠点から敵を湧かせる
+function spawnEnemies() {
+  for (let i = 0; i < ENEMY_SPAWN_COUNT; i++) {
+    if (G.enemies.length >= G.def.enemyMax) { return; }
+    let spot = null;
+    for (let oy = -SPAWN_RADIUS; oy <= SPAWN_RADIUS && !spot; oy++) {
+      for (let ox = -SPAWN_RADIUS; ox <= SPAWN_RADIUS && !spot; ox++) {
+        const x = G.base.x + ox;
+        const y = G.base.y + oy;
+        if (inBoard(x, y) && !isBlocked(x, y)) {
+          spot = { x: x, y: y };
+        }
+      }
+    }
+    if (!spot) { return; }
+    // 湧く種類はステージの spawnTypes を順番に使う
+    const types = G.def.spawnTypes;
+    const type = types[G.spawnCounter % types.length];
+    G.spawnCounter++;
+    G.enemies.push(makeEnemy(spot.x, spot.y, type));
+    addLog("拠点から敵が湧いた");
+  }
+}
+
+// =====================================================================
+// ターン進行
+// =====================================================================
+function endTurn() {
+  if (G.phase !== "player") { return; }
+  if (isBusy()) { return; }
+  if (!tutorialAllows("end", 0, 0)) { return; }
+  G.selectedId = -1;
+  G.mode = "none";
+  // 敵のターン（1体ずつ順番に動く）
+  startEnemyPhase();
+}
+
+// =====================================================================
+// 入力
+// =====================================================================
+function onCellClick(x, y) {
+  if (G.phase !== "player") { return; }
+  // パラボラ設置
+  if (G.mode === "parabola") {
+    if (containsCell(targetCells(), x, y)) {
+      placeParabola(x, y);
+    } else {
+      G.mode = "none";
+    }
+    return;
+  }
+  const sel = selectedUnit();
+  // 技や攻撃の対象選び
+  if (sel && (G.mode === "attack" || G.mode === "small" || G.mode === "big")) {
+    if (!tutorialAllows("cell", x, y)) { return; }   // チュートリアルでは光っている敵以外は無視
+    if (containsCell(targetCells(), x, y)) {
+      if (currentForecast() && pending.x === x && pending.y === y) {
+        // 同じマスをもう一度押したら決定
+        pending = null;
+        doSkill(sel, G.mode, x, y);
+        if (isTutorial2()) {
+          G.tutStep = "";      // 倒したらクリアになる（倒せなかったときは次のターンの始まりに決め直す）
+        } else if (G.stage === "tutorial" && G.tutStep !== "clear") {
+          G.tutRound++;
+          G.tutStep = "end";
+        }
+      } else {
+        // 1回目は予測を出すだけ（カメラは動かさない）
+        pending = { unitId: sel.id, mode: G.mode, x: x, y: y };
+        pendingTarget = null;
+        if (isGuided()) { G.tutStep = "confirm"; }
+      }
+    } else {
+      pending = null;
+      G.mode = "none";
+    }
+    return;
+  }
+  // 仮の移動（クリック）。青いマスなら、行動するまで何度でも動き直せる
+  if (sel && !sel.acted && containsCell(tentativeRange(sel), x, y)) {
+    if (tutorialAllows("move", x, y)) {
+      tentativeMove(sel, x, y);
+      if (isGuided()) { tutorialAfterMove(sel); }
+    }
+    return;
+  }
+  if (isGuided()) { return; }   // チュートリアルでは選択は自動
+  // 選んでいる味方の攻撃か技が届く敵（敵拠点も）をクリック：味方の右上にコマンドを出し、その敵を相手に決めておく
+  if (sel && !sel.acted && reachableModes(sel, x, y).length > 0) {
+    G.menuOpen = true;
+    inspectCell = { x: x, y: y };   // 右の情報欄にも出す
+    // 通常攻撃が届く敵なら、そのまま通常攻撃の予測を出す（もう一度押すと攻撃。コマンドで別の技にも切り替えられる）
+    const attackCell = clickCellHitting(sel, "attack", x, y);
+    if (attackCell) {
+      G.mode = "attack";
+      pending = { unitId: sel.id, mode: "attack", x: attackCell.x, y: attackCell.y };
+      pendingTarget = null;
+      preTarget = { unitId: sel.id, ux: sel.x, uy: sel.y, x: x, y: y };   // 別の技を押したときも同じ敵を相手にする
+      return;
+    }
+    G.mode = "none";
+    pending = null;
+    preTarget = { unitId: sel.id, ux: sel.x, uy: sel.y, x: x, y: y };
+    inspectCell = { x: x, y: y };   // 右の情報欄にも出す
+    return;
+  }
+  // 敵をクリック：その敵の移動範囲と攻撃範囲を出す（同じ敵をもう一度で消す）。味方の選択はそのまま
+  const clickedEnemy = enemyAt(x, y);
+  if (clickedEnemy) {
+    if (rangeEnemyId === clickedEnemy.id) {
+      rangeEnemyId = -1;
+    } else {
+      rangeEnemyId = clickedEnemy.id;
+    }
+    inspectCell = { x: x, y: y };   // 右の情報欄にも出す
+    return;
+  }
+  // 味方を選ぶ（敵の範囲は出したまま。味方の範囲の上に枠線で重ねて出す）
+  const u = unitAt(x, y);
+  if (u && !u.acted) {
+    const wasSelected = G.selectedId === u.id;
+    G.selectedId = u.id;
+    preTarget = null;   // 味方をタップして開いたメニューでは、相手は先に決めない
+    ensureCellsVisible([{ x: u.x, y: u.y }], true);   // 窓のふちで切れていたら寄せる
+    G.mode = "none";
+    if (wasSelected) {
+      // 選んでいる味方をもう一度タップしたら、コマンドメニューを開け閉めする（青いマスに重なって邪魔なときにどかせる）
+      G.menuOpen = !G.menuOpen;
+    } else {
+      // 選んだらすぐコマンドメニューを出す（動く前でも）
+      G.menuOpen = true;
+    }
+    inspectCell = null;
+    return;
+  }
+  rangeEnemyId = -1;   // 敵でも味方でもないところをクリックしたら、敵の範囲を消す
+  preTarget = null;
+  G.selectedId = -1;
+  G.mode = "none";
+  G.menuOpen = false;
+  // 敵・拠点・パラボラをタップしたら、右の情報窓に出す
+  if (hpRefAt(x, y) || isPlayerBaseAt(x, y)) {
+    inspectCell = { x: x, y: y };
+  } else {
+    inspectCell = null;
+  }
+}
+
+// 行動ボタン
+function onActionButton(kind) {
+  const u = selectedUnit();
+  if (!u || G.phase !== "player") { return; }
+  if (isBusy()) { return; }
+  if (!tutorialAllows(kind, 0, 0)) { return; }
+  if (isGuided() && (kind === "attack" || kind === "small")) {
+    G.mode = kind;
+    G.tutStep = "target";
+    return;
+  }
+  if (kind === "wait") { doWait(u); return; }
+  if (kind === "cancel") { G.mode = "none"; return; }
+  if (G.mode === kind) {
+    G.mode = "none";
+  } else {
+    G.mode = kind;
+    applyPreTarget(u, kind);
+    centerCamOn(u.x, u.y, true);   // コマンドを押したら、その味方を窓の真ん中に映す（相手を選んでもカメラは動かさない）
+  }
+}
+
+// 予測の相手として見るマス（右の立ち絵に出す敵を探すのに使う）（届く敵を先にクリックしていればその敵、そうでなければ押したマス）
+function pendingFocusCell() {
+  if (pendingTarget) { return pendingTarget; }
+  return { x: pending.x, y: pending.y };
+}
+
+// 届く敵をクリックしてコマンドを出していたら、そのコマンドの予測をすぐ出す（届かないコマンドなら、いつもどおり相手を選ぶ）
+function applyPreTarget(u, kind) {
+  const t = preTarget;   // 消さずに残す（技を切り替えても、同じ敵が相手のまま。選び直し・移動・行動で無効になる）
+  if (!t) { return; }
+  if (t.unitId !== u.id || t.ux !== u.x || t.uy !== u.y) { return; }   // 選び直したり動いたりしていたら使わない
+  const cell = clickCellHitting(u, kind, t.x, t.y);
+  if (!cell) { return; }
+  pending = { unitId: u.id, mode: kind, x: cell.x, y: cell.y };
+  pendingTarget = { x: t.x, y: t.y };   // ビームなどは押すマスと敵のマスがちがうので、敵のマスを覚えておく（立ち絵用）
+}
+
+// 画面に見えているものから順に取り消す（予測 → 見えている敵の範囲 → 技の選択 → 味方の選択）
+function cancelInput() {
+  if (isGuided()) {
+    // チュートリアルでは取り消さない（手順は戻さない）
+    return;
+  }
+  if (currentForecast()) {
+    // 予測も技の選択もやめて、コマンド選びに戻る（先に決めた相手も忘れる）
+    pending = null;
+    pendingTarget = null;
+    preTarget = null;
+    G.mode = "none";
+    if (selectedUnit()) {
+      G.menuOpen = true;
+    }
+    return;
+  }
+  // 敵の範囲は、画面に描かれているとき（技を選んでいないとき）だけ消す
+  if (enemyForRange()) {
+    rangeEnemyId = -1;
+    return;
+  }
+  if (G.mode !== "none") {
+    // 技の選択をやめて、コマンドメニューに戻る
+    const wasParabola = G.mode === "parabola";
+    G.mode = "none";
+    preTarget = null;
+    if (!wasParabola && selectedUnit()) {
+      G.menuOpen = true;
+    }
+  } else {
+    G.selectedId = -1;
+    G.menuOpen = false;
+  }
+}
+
+// =====================================================================
+// 描画
+// =====================================================================
+let canvas = null;
+let ctx = null;
+
+function cellCenter(x, y) {
+  return { cx: x * CELL_SIZE + CELL_SIZE / 2, cy: y * CELL_SIZE + CELL_SIZE / 2 };
+}
+
+// 置いてあるパラボラそれぞれから、補給の範囲の端まで角丸の四角の輪をふわっと広げる
+function drawSupplyPulses() {
+  const now = nowMs();
+  const w = CELL_SIZE * SUPPLY_PULSE_WIDTH_RATE;
+  const startHalf = CELL_SIZE * SUPPLY_PULSE_START_RATE;
+  const endHalf = CELL_SIZE * (PARABOLA_SUPPLY_RANGE + 0.5) - w / 2;   // 範囲の四角の外側のふちに、輪の外側がちょうど届く大きさ
+  // 境目の枠の今の濃さ（cos で、濃い→薄い→濃いをなめらかに行き来する）
+  const wave = 0.5 + 0.5 * Math.cos(2 * Math.PI * now / SUPPLY_BORDER_BLINK_MS);
+  const borderAlpha = SUPPLY_BORDER_MIN_ALPHA + (SUPPLY_BORDER_MAX_ALPHA - SUPPLY_BORDER_MIN_ALPHA) * wave;
+  // 今生きている輪の数（寿命の間に出る輪の数）
+  const alive = Math.ceil(SUPPLY_PULSE_LIFE_MS / SUPPLY_PULSE_INTERVAL_MS);
+  const lastBirth = Math.floor(now / SUPPLY_PULSE_INTERVAL_MS) * SUPPLY_PULSE_INTERVAL_MS;   // いちばん新しい輪が出た時刻
+  ctx.save();
+  for (const p of G.parabolas) {
+    if (p.hp <= 0) { continue; }
+    // 境目の枠：範囲の四角の外側のふち（盤面の外にはみ出す分は切る）
+    const left = Math.max(0, p.x - PARABOLA_SUPPLY_RANGE) * CELL_SIZE;
+    const top = Math.max(0, p.y - PARABOLA_SUPPLY_RANGE) * CELL_SIZE;
+    const right = Math.min(G.boardW, p.x + PARABOLA_SUPPLY_RANGE + 1) * CELL_SIZE;
+    const bottom = Math.min(G.boardH, p.y + PARABOLA_SUPPLY_RANGE + 1) * CELL_SIZE;
+    ctx.shadowBlur = 0;
+    ctx.lineWidth = SUPPLY_BORDER_WIDTH;
+    ctx.strokeStyle = "rgba(" + COLORS.supplyBorder + "," + borderAlpha.toFixed(3) + ")";
+    ctx.strokeRect(left + SUPPLY_BORDER_WIDTH / 2, top + SUPPLY_BORDER_WIDTH / 2, right - left - SUPPLY_BORDER_WIDTH, bottom - top - SUPPLY_BORDER_WIDTH);
+    // 輪：いちばん新しいものから、寿命の間に出た分だけ描く
+    ctx.lineWidth = w;
+    ctx.shadowBlur = w;   // ふちをぼかす
+    const c = cellCenter(p.x, p.y);
+    for (let i = 0; i < alive; i++) {
+      const age = now - (lastBirth - i * SUPPLY_PULSE_INTERVAL_MS);
+      if (age >= SUPPLY_PULSE_LIFE_MS) { continue; }
+      const t = age / SUPPLY_PULSE_LIFE_MS;   // 0→1 で広がる
+      const half = startHalf + (endHalf - startHalf) * t;
+      const alpha = SUPPLY_PULSE_MAX_ALPHA * (1 - t);
+      ctx.strokeStyle = "rgba(" + COLORS.supplyPulse + "," + alpha.toFixed(3) + ")";
+      ctx.shadowColor = ctx.strokeStyle;
+      strokeRoundSquare(c.cx, c.cy, half, half * SUPPLY_PULSE_CORNER_RATE);
+    }
+  }
+  ctx.restore();
+}
+
+// 中心(cx,cy)、半分の大きさ half、角の丸み r の角丸の四角を線で描く
+function strokeRoundSquare(cx, cy, half, r) {
+  const l = cx - half;
+  const t = cy - half;
+  const rr = cx + half;
+  const b = cy + half;
+  ctx.beginPath();
+  ctx.moveTo(l + r, t);
+  ctx.lineTo(rr - r, t);
+  ctx.arcTo(rr, t, rr, t + r, r);
+  ctx.lineTo(rr, b - r);
+  ctx.arcTo(rr, b, rr - r, b, r);
+  ctx.lineTo(l + r, b);
+  ctx.arcTo(l, b, l, b - r, r);
+  ctx.lineTo(l, t + r);
+  ctx.arcTo(l, t, l + r, t, r);
+  ctx.closePath();
+  ctx.stroke();
+}
+
+function fillCells(list, color) {
+  ctx.fillStyle = color;
+  for (const c of list) {
+    ctx.fillRect(c.x * CELL_SIZE, c.y * CELL_SIZE, CELL_SIZE, CELL_SIZE);
+  }
+}
+
+// 駒の上のHPのバーを描く（cx,cyはピクセル座標の中心。ref は予測の行を探すのに使う）
+// color：味方側は COLORS.hpBarAlly、敵側は COLORS.hpBarEnemy
+// 戦闘予測を出している相手なら、減る（増える）分を白で点滅させる
+function drawHpBarAt(cx, cy, ref, hp, maxHp, color) {
+  const w = CELL_SIZE * UNIT_BAR_WIDTH_RATE;
+  const left = cx - w / 2;
+  const top = cy - CELL_SIZE / 2 + CELL_SIZE * UNIT_BAR_TOP_RATE;
+  const h = UNIT_HP_BAR_HEIGHT;
+  ctx.fillStyle = COLORS.barBack;
+  ctx.fillRect(left - UNIT_BAR_BORDER, top - UNIT_BAR_BORDER, w + UNIT_BAR_BORDER * 2, h + UNIT_BAR_BORDER * 2);
+  const now = Math.max(0, hp) / maxHp;
+  const row = forecastRowFor(ref);
+  if (!row) {
+    ctx.fillStyle = color;
+    ctx.fillRect(left, top, w * now, h);
+    return;
+  }
+  const after = Math.max(0, row.after) / row.max;
+  const keep = ctx.globalAlpha;
+  if (row.heal) {
+    // 今のHP＋回復で増える分
+    ctx.fillStyle = color;
+    ctx.fillRect(left, top, w * now, h);
+    ctx.fillStyle = COLORS.hpBarForecast;
+    ctx.globalAlpha = keep * forecastBlinkAlpha();
+    ctx.fillRect(left + w * now, top, w * (after - now), h);
+  } else {
+    // 残る分＋減る分
+    ctx.fillStyle = color;
+    ctx.fillRect(left, top, w * after, h);
+    ctx.fillStyle = COLORS.hpBarForecast;
+    ctx.globalAlpha = keep * forecastBlinkAlpha();
+    ctx.fillRect(left + w * after, top, w * (now - after), h);
+  }
+  ctx.globalAlpha = keep;
+}
+function drawHpBar(x, y, ref, hp, maxHp, color) {
+  const c = cellCenter(x, y);
+  drawHpBarAt(c.cx, c.cy, ref, hp, maxHp, color);
+}
+
+// 戦闘予測の中で、ref（敵・拠点・パラボラ・味方）の行を探す（なければnull）
+// 1フレームの間は同じ予測を使い回す（駒ごとに計算し直さない）
+let forecastFrameCache = null;
+function forecastRowFor(ref) {
+  if (!forecastFrameCache) { return null; }
+  for (const r of forecastFrameCache.rows) {
+    if (r.ref === ref) { return r; }
+  }
+  return null;
+}
+
+// 駒の文字を表示する（cx,cyはピクセル座標の中心）
+function drawLabelAt(cx, cy, text) {
+  ctx.fillStyle = COLORS.text;
+  ctx.font = "bold " + Math.floor(CELL_SIZE * PIECE_FONT_RATE) + "px sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(text, cx, cy);
+}
+function drawLabel(x, y, text) {
+  const c = cellCenter(x, y);
+  drawLabelAt(c.cx, c.cy, text);
+}
+
+// 味方の表示位置。移動アニメ中ならルート上の途中の位置を返す
+// 駒の表示位置。アニメ中ならルート上の途中の位置を返す（味方・敵で共通）
+function animatedCenter(a, piece, stepMs) {
+  if (a && a.id === piece.id) {
+    const elapsed = nowMs() - a.start;
+    const steps = a.path.length - 1;
+    const t = Math.max(0, elapsed / stepMs);   // 何マス分進んだか（小数あり。歩き出す前は0）
+    if (t < steps) {
+      const i = Math.floor(t);
+      const f = t - i;
+      const p = cellCenter(a.path[i].x, a.path[i].y);
+      const q = cellCenter(a.path[i + 1].x, a.path[i + 1].y);
+      return { cx: p.cx + (q.cx - p.cx) * f, cy: p.cy + (q.cy - p.cy) * f };
+    }
+    if (steps > 0) {
+      // 歩き終わった後は、ルートの終点に置く
+      const last = a.path[steps];
+      return cellCenter(last.x, last.y);
+    }
+  }
+  return cellCenter(piece.x, piece.y);
+}
+// 踏み込みと押し出しの滑りを、表示位置に足す
+function fxOffset(pieceKind, piece, c) {
+  const now = nowMs();
+  let cx = c.cx;
+  let cy = c.cy;
+  for (const f of fx) {
+    const t = (now - f.start) / f.dur;   // 0〜1
+    if (t < 0 || t >= 1) { continue; }
+    if (f.kind === "lunge" && f.pieceKind === pieceKind && f.id === piece.id) {
+      // 行って戻る（sinの山）
+      const d = Math.sin(t * Math.PI) * CELL_SIZE * LUNGE_DIST_RATE;
+      cx += f.dx * d;
+      cy += f.dy * d;
+    }
+    if (f.kind === "slide" && pieceKind === "enemy" && f.id === piece.id) {
+      // 元の位置から今の位置へ滑る
+      const from = cellCenter(f.fromX, f.fromY);
+      cx = from.cx + (c.cx - from.cx) * t;
+      cy = from.cy + (c.cy - from.cy) * t;
+    }
+  }
+  return { cx: cx, cy: cy };
+}
+function unitDrawCenter(u) {
+  let stepMs = MOVE_STEP_MS;
+  if (anim) { stepMs = anim.stepMs; }
+  return fxOffset("unit", u, animatedCenter(anim, u, stepMs));
+}
+function enemyDrawCenter(e) {
+  return fxOffset("enemy", e, animatedCenter(enemyAnim, e, ENEMY_STEP_MS));
+}
+
+// 予測中のマスに枠を描く（減る分の点滅は、駒の上のHPのバーで出す）
+function drawForecastBars() {
+  const fc = forecastFrameCache;
+  if (!fc) { return; }
+  ctx.strokeStyle = COLORS.pendingFrame;
+  ctx.lineWidth = PENDING_LINE_WIDTH;
+  ctx.strokeRect(fc.x * CELL_SIZE + PENDING_LINE_WIDTH / 2, fc.y * CELL_SIZE + PENDING_LINE_WIDTH / 2, CELL_SIZE - PENDING_LINE_WIDTH, CELL_SIZE - PENDING_LINE_WIDTH);
+}
+
+
+// 通常攻撃が届くマスを、1マスずつ赤い枠で囲む
+// offX / offY：枠をずらす量（px）。歩いている途中の駒に枠をついていかせるのに使う
+function drawAttackFrames(cells, offX, offY) {
+  const inset = ATTACK_FRAME_WIDTH / 2;   // 線がマスの内側に収まるように、半分だけ内へ寄せる
+  ctx.strokeStyle = COLORS.attackFrame;
+  ctx.lineWidth = ATTACK_FRAME_WIDTH;
+  for (const c of cells) {
+    ctx.strokeRect(c.x * CELL_SIZE + inset + offX, c.y * CELL_SIZE + inset + offY, CELL_SIZE - ATTACK_FRAME_WIDTH, CELL_SIZE - ATTACK_FRAME_WIDTH);
+  }
+}
+
+// 今いる場所から通常攻撃が届く敵（と敵拠点）の足元を、赤くゆっくり点滅させる
+function drawTargetMarks(u) {
+  const wave = (1 - Math.cos(nowMs() / TARGET_MARK_PULSE_MS * Math.PI * 2)) / 2;   // 0〜1を行き来する
+  const alpha = TARGET_MARK_MIN_ALPHA + (TARGET_MARK_MAX_ALPHA - TARGET_MARK_MIN_ALPHA) * wave;
+  ctx.fillStyle = "rgba(" + COLORS.targetMark + "," + alpha.toFixed(3) + ")";
+  for (const c of adjacentCells(u)) {
+    if (enemyAt(c.x, c.y) || isBaseAt(c.x, c.y)) {
+      ctx.fillRect(c.x * CELL_SIZE, c.y * CELL_SIZE, CELL_SIZE, CELL_SIZE);
+    }
+  }
+}
+
+// 敵の範囲を、外側のふちだけ枠線で囲む
+// 青い枠：今いるマスと移動範囲（敵が来られる場所）。赤い枠：それに攻撃範囲を足した場所（殴られる場所）
+function drawEnemyRangeFrame(e) {
+  const moveCells = enemyMoveRange(e);
+  const moveArea = new Set([cellKey(e.x, e.y)]);
+  for (const c of moveCells) { moveArea.add(cellKey(c.x, c.y)); }
+  const attackArea = new Set(moveArea);
+  for (const c of enemyAttackRing(e, moveCells)) { attackArea.add(cellKey(c.x, c.y)); }
+  strokeAreaOutline(attackArea, COLORS.enemyRangeFrame);
+  strokeAreaOutline(moveArea, COLORS.enemyMoveFrame);
+}
+
+// マスの集まり（cellKey の Set）の、外側のふちだけを線で引く
+function strokeAreaOutline(area, color) {
+  const inset = ENEMY_RANGE_FRAME_WIDTH / 2;   // 線がマスの内側に収まるように、半分だけ内へ寄せる
+  ctx.strokeStyle = color;
+  ctx.lineWidth = ENEMY_RANGE_FRAME_WIDTH;
+  ctx.beginPath();
+  for (let y = 0; y < G.boardH; y++) {
+    for (let x = 0; x < G.boardW; x++) {
+      if (!area.has(cellKey(x, y))) { continue; }
+      const left = x * CELL_SIZE;
+      const top = y * CELL_SIZE;
+      const right = left + CELL_SIZE;
+      const bottom = top + CELL_SIZE;
+      // となりが範囲の外（か盤面の外）の辺だけ線を引く
+      if (!area.has(cellKey(x, y - 1))) { ctx.moveTo(left, top + inset); ctx.lineTo(right, top + inset); }
+      if (!area.has(cellKey(x, y + 1))) { ctx.moveTo(left, bottom - inset); ctx.lineTo(right, bottom - inset); }
+      if (!area.has(cellKey(x - 1, y))) { ctx.moveTo(left + inset, top); ctx.lineTo(left + inset, bottom); }
+      if (!area.has(cellKey(x + 1, y))) { ctx.moveTo(right - inset, top); ctx.lineTo(right - inset, bottom); }
+    }
+  }
+  ctx.stroke();
+}
+
+// 壁を描く（岩のブロック：一段明るい面と、下側の影）
+function drawWalls() {
+  const inset = CELL_SIZE * WALL_INSET_RATE;
+  const shadow = CELL_SIZE * WALL_SHADOW_RATE;
+  for (let y = 0; y < G.boardH; y++) {
+    for (let x = 0; x < G.boardW; x++) {
+      if (!wallAt(x, y)) { continue; }
+      const left = x * CELL_SIZE + inset;
+      const top = y * CELL_SIZE + inset;
+      const size = CELL_SIZE - inset * 2;
+      ctx.fillStyle = COLORS.wallShadow;
+      ctx.fillRect(left, top + shadow, size, size - shadow);
+      ctx.fillStyle = COLORS.wall;
+      ctx.fillRect(left, top, size, size - shadow);
+      ctx.strokeStyle = COLORS.wallEdge;
+      ctx.lineWidth = WALL_EDGE_WIDTH;
+      ctx.strokeRect(left, top, size, size - shadow);
+    }
+  }
+}
+
+// =====================================================================
+// カメラ（盤面の窓に、盤面のどこを映すか）
+// =====================================================================
+let cam = { x: 0, y: 0 };   // 窓の左上が盤面のどこか（CELL_SIZE の単位のpx）
+let pan = null;             // 駒のない所を押している間 { startX, startY, camX, camY, active }（active ならスクロール中）
+let lastPointer = { x: 0, y: 0, inside: false };   // 最後に見たポインタの画面上の位置（ふちの自動スクロールに使う）
+let lastFrameMs = 0;        // 前のフレームの時刻（ふちの自動スクロールの速さの計算に使う）
+let camAnim = null;         // 自動で動いている途中 { fromX, fromY, toX, toY, start }
+
+let zoom = ZOOM_DEFAULT;    // 今の倍率（1マスの見た目は CELL_SCREEN_PX * zoom）
+let pinch = null;           // 2本指でつまんでいる間 { dist, zoom }
+const touches = new Map();  // 盤面に触れている指（pointerId → 画面上の位置）
+
+// 画面に見えている広さ（絵の上のpx。CELL_SIZE の単位）。拡大するほど狭くなる
+function viewPxW() { return layout.screen.w / (CELL_SCREEN_PX * zoom) * CELL_SIZE; }
+function viewPxH() { return layout.screen.h / (CELL_SCREEN_PX * zoom) * CELL_SIZE; }
+
+// マップ全体がちょうど画面に収まる倍率
+function zoomFit() {
+  const fitW = layout.screen.w / (G.boardW * CELL_SCREEN_PX);
+  const fitH = layout.screen.h / (G.boardH * CELL_SCREEN_PX);
+  return Math.min(fitW, fitH);
+}
+
+// ステージの始まりの倍率：マップが画面に収まる一番大きい倍率（ZOOM_DEFAULT より小さく、ZOOM_MAX より大きくはしない）
+function zoomStart() {
+  return Math.min(ZOOM_MAX, Math.max(ZOOM_DEFAULT, zoomFit()));
+}
+
+// このステージで一番小さくできる倍率：マップ全体が画面に入る倍率（いつもの倍率より大きいときは、いつもの倍率）
+function zoomMin() {
+  const fitW = layout.screen.w / (G.boardW * CELL_SCREEN_PX);
+  const fitH = layout.screen.h / (G.boardH * CELL_SCREEN_PX);
+  return Math.min(ZOOM_DEFAULT, fitW, fitH);
+}
+
+// 倍率を変える。画面上の点（sx, sy：フィールドの左上からの割合 0〜1）の下にあるマスが動かないように、カメラも動かす
+function setZoom(newZoom, sx, sy) {
+  const z = Math.min(ZOOM_MAX, Math.max(zoomMin(), newZoom));
+  if (z === zoom) { return; }
+  const now = currentCam();
+  const px = now.x + sx * viewPxW();   // 点の下の、絵の上の位置
+  const py = now.y + sy * viewPxH();
+  zoom = z;
+  setCam(px - sx * viewPxW(), py - sy * viewPxH(), false);
+}
+
+// 画面上の位置（clientX/Y）を、フィールドの左上からの割合（0〜1）にする
+function clientToScreenRate(cx, cy) {
+  const r = canvas.getBoundingClientRect();
+  return { x: (cx - r.left) / r.width, y: (cy - r.top) / r.height };
+}
+
+// カメラが動ける範囲。盤面が画面より小さい向きは、位置を固定する
+// 固定する位置は、欄にかからない範囲（安全な範囲）の真ん中に盤面が来るところ。ただし盤面が画面からはみ出さないようにする
+// insetA / insetB：画面の手前側（左か上）と奥側（右か下）の安全な範囲の幅（マス）
+function camRange(boardCells, viewPx, insetA, insetB) {
+  const boardPx = boardCells * CELL_SIZE;
+  if (boardPx <= viewPx) {
+    const a = insetA * CELL_SIZE / zoom;
+    const b = insetB * CELL_SIZE / zoom;
+    const ideal = boardPx / 2 - (a + viewPx - b) / 2;               // 安全な範囲の真ん中に盤面の真ん中を合わせる
+    const fixed = Math.min(0, Math.max(boardPx - viewPx, ideal));   // 盤面が画面の外にはみ出さないようにする
+    return { min: fixed, max: fixed };
+  }
+  return { min: 0, max: boardPx - viewPx };
+}
+// カメラが動ける範囲に収める。盤面の外（背景）も CAMERA_OVERSCROLL_RATE の分まで映してよい
+// （コマンドで味方や真ん中へ寄るとき、指やホイールで動かすとき、自動で駒を追うとき）
+function clampCam(x, y) {
+  const overX = viewPxW() * CAMERA_OVERSCROLL_RATE;
+  const overY = viewPxH() * CAMERA_OVERSCROLL_RATE;
+  const minX = Math.min(-overX, clampCamHome(x, y).x);   // 見やすい位置（clampCamHome）はいつも範囲に入れる
+  const minY = Math.min(-overY, clampCamHome(x, y).y);
+  const maxX = Math.max(G.boardW * CELL_SIZE - viewPxW() + overX, minX);
+  const maxY = Math.max(G.boardH * CELL_SIZE - viewPxH() + overY, minY);
+  return { x: Math.min(maxX, Math.max(minX, x)), y: Math.min(maxY, Math.max(minY, y)) };
+}
+// 盤面を見やすい位置に収める（盤面の外はなるべく映さない。ステージとターンの始まりに使う）
+function clampCamHome(x, y) {
+  const inset = layout.safeInset;
+  const rx = camRange(G.boardW, viewPxW(), inset.left, inset.right);
+  const ry = camRange(G.boardH, viewPxH(), inset.top, inset.bottom);
+  return { x: Math.min(rx.max, Math.max(rx.min, x)), y: Math.min(ry.max, Math.max(ry.min, y)) };
+}
+
+// 今のカメラの位置（自動で動いている途中なら、その途中の位置）
+function currentCam() {
+  if (camAnim) {
+    const t = (realMs() - camAnim.start) / CAMERA_MOVE_MS;
+    if (t >= 1) {
+      cam = { x: camAnim.toX, y: camAnim.toY };
+      camAnim = null;
+    } else {
+      const ease = t * (2 - t);   // 速く出て、ゆっくり止まる
+      return { x: camAnim.fromX + (camAnim.toX - camAnim.fromX) * ease, y: camAnim.fromY + (camAnim.toY - camAnim.fromY) * ease };
+    }
+  }
+  return cam;
+}
+
+// カメラを動かす（smooth なら CAMERA_MOVE_MS かけて、そうでなければすぐ）
+// home が true なら盤面を見やすい位置に収め、そうでなければ盤面の外まで動ける範囲に収める
+function setCam(x, y, smooth, home) {
+  let to = null;
+  if (home) {
+    to = clampCamHome(x, y);
+  } else {
+    to = clampCam(x, y);
+  }
+  const from = currentCam();
+  if (smooth && (from.x !== to.x || from.y !== to.y)) {
+    camAnim = { fromX: from.x, fromY: from.y, toX: to.x, toY: to.y, start: realMs() };
+  } else {
+    camAnim = null;
+    cam = to;
+  }
+}
+
+// マスの真ん中を窓の真ん中に映す
+function centerCamOn(cx, cy, smooth, home) {
+  setCam((cx + 0.5) * CELL_SIZE - viewPxW() / 2, (cy + 0.5) * CELL_SIZE - viewPxH() / 2, smooth, home);
+}
+
+// いくつかのマスが（まわりの余白も含めて）窓に入るように、いちばん少ない動きでカメラを動かす
+// 動かしたら true（呼んだ側が、動き終わるのを待つのに使う）
+function ensureCellsVisible(cells, smooth) {
+  if (cells.length === 0) { return false; }
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const c of cells) {
+    minX = Math.min(minX, c.x - CAMERA_FOLLOW_MARGIN);
+    minY = Math.min(minY, c.y - CAMERA_FOLLOW_MARGIN);
+    maxX = Math.max(maxX, c.x + CAMERA_FOLLOW_MARGIN);
+    maxY = Math.max(maxY, c.y + CAMERA_FOLLOW_MARGIN);
+  }
+  const now = currentCam();
+  let x = now.x;
+  let y = now.y;
+  // 欄にかからない「安全な範囲」（画面の端から CAMERA_SAFE_INSET マス内側）に入れる
+  // 欄は画面上の大きさが変わらないので、拡大しているほど絵の上では狭く、縮小しているほど広くなる
+  const inset = layout.safeInset;
+  const left = inset.left * CELL_SIZE / zoom;
+  const right = viewPxW() - inset.right * CELL_SIZE / zoom;
+  const top = inset.top * CELL_SIZE / zoom;
+  const bottom = viewPxH() - inset.bottom * CELL_SIZE / zoom;
+  // はみ出している側だけ寄せる
+  if (minX * CELL_SIZE < x + left) { x = minX * CELL_SIZE - left; }
+  if ((maxX + 1) * CELL_SIZE > x + right) { x = (maxX + 1) * CELL_SIZE - right; }
+  if (minY * CELL_SIZE < y + top) { y = minY * CELL_SIZE - top; }
+  if ((maxY + 1) * CELL_SIZE > y + bottom) { y = (maxY + 1) * CELL_SIZE - bottom; }
+  const to = clampCam(x, y);
+  if (to.x === now.x && to.y === now.y) { return false; }
+  setCam(to.x, to.y, smooth);
+  return true;
+}
+
+// 行動順がいちばん早い、生きている味方を窓の真ん中に映す（味方のターンの始まりと、ステージの始まり）
+// 味方は役の順（砲手・盾役・薬師）に並んでいるので、並びの先頭から探す
+function centerCamOnFirstAlly(smooth) {
+  for (const u of G.units) {
+    if (u.hp > 0) {
+      centerCamOn(u.x, u.y, smooth);
+      return;
+    }
+  }
+}
+
+// パラボラをドラッグしていて、ポインタが窓のふちに来たら、その向きに自動でスクロールする
+function edgeScroll() {
+  const now = realMs();
+  const dt = Math.min(now - lastFrameMs, MS_PER_SECOND);   // 前のフレームからの時間（間があいたときに飛びすぎないよう上限をつける）
+  lastFrameMs = now;
+  if (!(trayDrag && trayDrag.moved) || !boardScrolls()) { return; }
+  const r = canvas.getBoundingClientRect();
+  const zone = EDGE_SCROLL_ZONE * screenScale;   // 画面の倍率をかけて、ウィンドウ上のpxにする
+  const px = lastPointer.x - r.left;
+  const py = lastPointer.y - r.top;
+  if (px < 0 || py < 0 || px > r.width || py > r.height) { return; }   // 窓の外では動かさない
+  const step = EDGE_SCROLL_SPEED * CELL_SIZE * dt / MS_PER_SECOND;
+  let dx = 0;
+  let dy = 0;
+  if (px < zone) { dx = -step; } else if (px > r.width - zone) { dx = step; }
+  if (py < zone) { dy = -step; } else if (py > r.height - zone) { dy = step; }
+  if (dx === 0 && dy === 0) { return; }
+  const before = currentCam();
+  setCam(before.x + dx, before.y + dy, false);
+  // 盤面が動いた分、ポインタの下のマスが変わるので、パラボラの置き先を決め直す
+  if (trayDrag) {
+    trayDragCell = cellFromClient(lastPointer.x, lastPointer.y);
+  }
+}
+
+// ミニマップを描く（盤面が窓より大きいステージだけ出す）
+// 地形・拠点・パラボラ・味方・敵と、今見ている範囲の四角
+function drawMinimap() {
+  const box = $("minimapBox");
+  if (!G || !boardScrolls()) {
+    box.style.display = "none";
+    return;
+  }
+  box.style.display = "block";
+  const mc = $("minimap");
+  const w = G.boardW * MINIMAP_CELL_PX;
+  const h = G.boardH * MINIMAP_CELL_PX;
+  if (mc.width !== w || mc.height !== h) {
+    mc.width = w;
+    mc.height = h;
+  }
+  const m = mc.getContext("2d");
+  const cs = MINIMAP_CELL_PX;
+  for (let y = 0; y < G.boardH; y++) {
+    for (let x = 0; x < G.boardW; x++) {
+      if (wallAt(x, y)) {
+        m.fillStyle = COLORS.wall;
+      } else if ((x + y) % 2 === 0) {
+        m.fillStyle = COLORS.cellA;
+      } else {
+        m.fillStyle = COLORS.cellB;
+      }
+      m.fillRect(x * cs, y * cs, cs, cs);
+    }
+  }
+  // 拠点・パラボラ・駒はマスをぬりつぶして出す（小さいので形は描かない）
+  function dot(x, y, color) {
+    m.fillStyle = color;
+    m.fillRect(x * cs + MINIMAP_DOT_INSET, y * cs + MINIMAP_DOT_INSET, cs - MINIMAP_DOT_INSET * 2, cs - MINIMAP_DOT_INSET * 2);
+  }
+  if (inBoard(G.base.x, G.base.y)) { dot(G.base.x, G.base.y, COLORS.base); }
+  if (G.hasPlayerBase) { dot(G.playerBase.x, G.playerBase.y, COLORS.playerBase); }
+  for (const p of G.parabolas) { dot(p.x, p.y, COLORS.parabola); }
+  for (const u of G.units) {
+    if (u.hp > 0) { dot(u.x, u.y, ROLE_DEFS[u.role].color); }
+  }
+  for (const e of G.enemies) {
+    if (e.type === "P") {
+      dot(e.x, e.y, COLORS.enemyP);
+    } else {
+      dot(e.x, e.y, COLORS.enemyU);
+    }
+  }
+  // 今見ている範囲
+  const c = currentCam();
+  m.strokeStyle = COLORS.minimapView;
+  m.lineWidth = MINIMAP_VIEW_LINE;
+  m.strokeRect(c.x / CELL_SIZE * cs + MINIMAP_VIEW_LINE / 2, c.y / CELL_SIZE * cs + MINIMAP_VIEW_LINE / 2,
+               viewPxW() / CELL_SIZE * cs - MINIMAP_VIEW_LINE, viewPxH() / CELL_SIZE * cs - MINIMAP_VIEW_LINE);
+}
+
+// ミニマップのクリック（押したまま動かしてもついてくる）：その場所が窓の真ん中に来るようにする
+function minimapJump(ev, smooth) {
+  const mc = $("minimap");
+  const r = mc.getBoundingClientRect();
+  const x = (ev.clientX - r.left) / r.width * G.boardW - 0.5;   // マスの真ん中を基準にするので半マス引く
+  const y = (ev.clientY - r.top) / r.height * G.boardH - 0.5;
+  centerCamOn(x, y, smooth);
+}
+
+// 盤面が窓より大きいか（スクロールやミニマップが要るか）
+function boardScrolls() {
+  return G.boardW * CELL_SIZE > viewPxW() || G.boardH * CELL_SIZE > viewPxH();
+}
+
+function draw() {
+  forecastFrameCache = currentForecast();   // このフレームの戦闘予測（駒のバーで使う）
+  ctx.save();
+  // CELL_SIZE で描いた絵を、画面での1マスの大きさ（CELL_SCREEN_PX × 倍率）に拡大する
+  const renderScale = CELL_SCREEN_PX * zoom / CELL_SIZE;
+  ctx.setTransform(renderScale, 0, 0, renderScale, 0, 0);
+  // 盤面の外（盤面が窓より小さいときに見える所）
+  ctx.fillStyle = COLORS.offBoard;
+  ctx.fillRect(0, 0, viewPxW(), viewPxH());
+  // カメラの位置の分だけずらして描く
+  const cam = currentCam();
+  ctx.translate(-cam.x, -cam.y);
+  // 大技の画面揺れ
+  const shake = currentShake();
+  ctx.translate(shake.x, shake.y);
+  // 盤面
+  for (let y = 0; y < G.boardH; y++) {
+    for (let x = 0; x < G.boardW; x++) {
+      if ((x + y) % 2 === 0) {
+        ctx.fillStyle = COLORS.cellA;
+      } else {
+        ctx.fillStyle = COLORS.cellB;
+      }
+      ctx.fillRect(x * CELL_SIZE, y * CELL_SIZE, CELL_SIZE, CELL_SIZE);
+    }
+  }
+  drawWalls();
+  // ハイライト
+  const sel = selectedUnit();
+  if (G.mode === "parabola") {
+    const cells = targetCells();
+    fillCells(cells, COLORS.place);
+    // ドラッグ中のマス、またはカーソルのマスが置けるなら濃く光らせる
+    let hov = trayDragCell;
+    if (!hov) { hov = hoverCell; }
+    if (hov && containsCell(cells, hov.x, hov.y)) {
+      fillCells(squareCells(hov.x, hov.y, PARABOLA_SUPPLY_RANGE), COLORS.supplyRange);   // ここに置いたときの補給の範囲
+      fillCells([hov], COLORS.placeHover);
+    }
+  } else if (sel && G.mode !== "none") {
+    // 技の範囲を赤、当てられるものを黄色で出す
+    const info = skillInfo(sel, G.mode);
+    fillCells(info.range, COLORS.skillRange);
+    if (info.healBlast) {
+      fillCells(info.healBlast, COLORS.healPreview);
+    }
+    fillCells(info.targets, COLORS.target);
+  } else if (G.phase === "enemy" && enemyTurnRange) {
+    // 敵のターン：今動いている敵の移動範囲を青、攻撃範囲を赤でぬる
+    fillCells(enemyTurnRange.move, COLORS.enemyMove);
+    fillCells(enemyTurnRange.attack, COLORS.enemyAttackRange);
+  } else if (enemyForRange() && !sel) {
+    // 味方を選んでいないときは、クリック（タップ）した敵の移動範囲と攻撃範囲をぬりで出す
+    const e = enemyForRange();
+    const moveCells = enemyMoveRange(e);
+    fillCells(moveCells, COLORS.enemyMove);
+    fillCells(enemyAttackRing(e, moveCells), COLORS.enemyAttackRange);
+  } else if (sel && !sel.acted && nowMs() >= chargeUntil) {   // エネルギーの粒が飛んでいる間は、移動範囲を出さない（粒を見やすく）
+    // このターンに立てる青マス（行動するまで何度でも動き直せる）。今いる足元のマスも青くして、範囲がとぎれないようにする
+    fillCells(tentativeRange(sel).concat([{ x: sel.x, y: sel.y }]), COLORS.move);
+    // 今いる場所から攻撃できる敵の足元を赤く点滅させ、通常攻撃が届く上下左右を赤い枠で囲む（ぬらないので青マスの邪魔をしない）
+    // 枠は歩いている駒の位置に合わせてずらし（なめらかについていく）、足元の点滅は着いてから出す
+    const walking = anim && anim.id === sel.id;
+    if (!walking) {
+      drawTargetMarks(sel);
+    }
+    const drawn = unitDrawCenter(sel);
+    const goal = cellCenter(sel.x, sel.y);
+    drawAttackFrames(adjacentCells(sel), drawn.cx - goal.cx, drawn.cy - goal.cy);
+  }
+  // クリックしたパラボラの補給の範囲を水色でぬる
+  if (G.mode === "none" && !sel && inspectCell && parabolaAt(inspectCell.x, inspectCell.y)) {
+    fillCells(squareCells(inspectCell.x, inspectCell.y, PARABOLA_SUPPLY_RANGE), COLORS.supplyRange);
+  }
+  // 味方を選んでいるときは、敵の範囲を枠線で重ねる（味方の範囲のうち、どこが危ないかを見せる）
+  if (sel && G.mode === "none" && enemyForRange()) {
+    drawEnemyRangeFrame(enemyForRange());
+  }
+  drawSupplyPulses();   // 補給の輪（駒や拠点より下に描く）
+  // 拠点
+  const inset = CELL_SIZE * BASE_INSET_RATE;
+  ctx.fillStyle = COLORS.base;
+  ctx.fillRect(G.base.x * CELL_SIZE + inset, G.base.y * CELL_SIZE + inset, CELL_SIZE - inset * 2, CELL_SIZE - inset * 2);
+  drawLabel(G.base.x, G.base.y, "拠点");
+  drawHpBar(G.base.x, G.base.y, G.base, G.base.hp, G.base.maxHp, COLORS.hpBarEnemy);
+  // 味方の拠点
+  ctx.fillStyle = COLORS.playerBase;
+  ctx.fillRect(G.playerBase.x * CELL_SIZE + inset, G.playerBase.y * CELL_SIZE + inset, CELL_SIZE - inset * 2, CELL_SIZE - inset * 2);
+  drawLabel(G.playerBase.x, G.playerBase.y, "自拠点");
+  drawHpBar(G.playerBase.x, G.playerBase.y, G.playerBase, G.playerBase.hp, G.playerBase.maxHp, COLORS.hpBarAlly);
+  // パラボラ（お皿の形）
+  for (const p of G.parabolas) {
+    const c = cellCenter(p.x, p.y);
+    ctx.strokeStyle = COLORS.parabola;
+    ctx.lineWidth = DISH_LINE_WIDTH;
+    ctx.beginPath();
+    ctx.arc(c.cx, c.cy, CELL_SIZE * DISH_RADIUS_RATE, Math.PI * DISH_ARC_START, Math.PI * DISH_ARC_END);
+    ctx.stroke();
+    ctx.fillStyle = COLORS.parabola;
+    ctx.beginPath();
+    ctx.arc(c.cx, c.cy, DISH_LINE_WIDTH, 0, Math.PI * 2);
+    ctx.fill();
+    drawHpBar(p.x, p.y, p, p.hp, PARABOLA_HP, COLORS.hpBarAlly);   // パラボラは味方の持ち物なので味方の色
+  }
+  // 敵（三角形）
+  for (const e of G.enemies) {
+    const c = enemyDrawCenter(e);
+    const s = CELL_SIZE * ENEMY_SIZE_RATE;
+    if (e.type === "P") {
+      ctx.fillStyle = COLORS.enemyP;
+    } else {
+      ctx.fillStyle = COLORS.enemyU;
+    }
+    ctx.beginPath();
+    ctx.moveTo(c.cx, c.cy - s);
+    ctx.lineTo(c.cx + s, c.cy + s * ENEMY_BOTTOM_RATE);
+    ctx.lineTo(c.cx - s, c.cy + s * ENEMY_BOTTOM_RATE);
+    ctx.closePath();
+    ctx.fill();
+    drawLabelAt(c.cx, c.cy, ENEMY_LABEL);
+    drawHpBarAt(c.cx, c.cy, e, e.hp, e.maxHp, COLORS.hpBarEnemy);
+  }
+  // 味方（円）
+  for (const u of G.units) {
+    if (u.hp <= 0) { continue; }
+    const def = ROLE_DEFS[u.role];
+    const c = unitDrawCenter(u);
+    const radius = CELL_SIZE * UNIT_RADIUS_RATE;
+    // 移動だけして、まだ行動していない味方は、周りの光をゆっくり点滅させる
+    if (u.moved && !u.acted && G.phase === "player") {
+      const wave = (1 - Math.cos(nowMs() / MOVED_HALO_PULSE_MS * Math.PI * 2)) / 2;   // 0〜1を行き来する
+      ctx.globalAlpha = MOVED_HALO_MIN_ALPHA + (MOVED_HALO_MAX_ALPHA - MOVED_HALO_MIN_ALPHA) * wave;
+      ctx.shadowColor = def.color;
+      ctx.shadowBlur = MOVED_HALO_BLUR;
+      ctx.fillStyle = def.color;
+      ctx.beginPath();
+      ctx.arc(c.cx, c.cy, CELL_SIZE * (UNIT_RADIUS_RATE + MOVED_HALO_RATE), 0, Math.PI * 2);
+      ctx.fill();
+      ctx.shadowBlur = 0;
+      ctx.globalAlpha = 1;
+    }
+    // 行動済みなら透明にする
+    if (u.acted) {
+      ctx.globalAlpha = DONE_ALPHA;
+    }
+    ctx.fillStyle = def.color;
+    ctx.beginPath();
+    ctx.arc(c.cx, c.cy, radius, 0, Math.PI * 2);
+    ctx.fill();
+    // 行動済みなら暗い色をかぶせて沈ませる
+    if (u.acted) {
+      ctx.fillStyle = DONE_SHADE_COLOR;
+      ctx.beginPath();
+      ctx.arc(c.cx, c.cy, radius, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    drawLabelAt(c.cx, c.cy, def.label);
+    drawHpBarAt(c.cx, c.cy, u, u.hp, u.maxHp, COLORS.hpBarAlly);
+    drawUnitGauge(u, c);
+    ctx.globalAlpha = 1;
+    if (u.id === G.selectedId) {
+      ctx.strokeStyle = COLORS.select;
+      ctx.lineWidth = SELECT_LINE_WIDTH;
+      ctx.beginPath();
+      ctx.arc(c.cx, c.cy, CELL_SIZE * (UNIT_RADIUS_RATE + SELECT_RING_RATE), 0, Math.PI * 2);
+      ctx.stroke();
+    }
+  }
+  // チュートリアルの案内のマス（点滅する枠）
+  drawGuideCell();
+  // 戦闘予測（頭上のHPバー）
+  drawForecastBars();
+  // エフェクト
+  drawFx();
+  // 枠線
+  ctx.strokeStyle = COLORS.gridLine;
+  ctx.lineWidth = 1;
+  for (let i = 0; i <= G.boardW; i++) {
+    ctx.beginPath();
+    ctx.moveTo(i * CELL_SIZE, 0);
+    ctx.lineTo(i * CELL_SIZE, G.boardH * CELL_SIZE);
+    ctx.stroke();
+  }
+  for (let i = 0; i <= G.boardH; i++) {
+    ctx.beginPath();
+    ctx.moveTo(0, i * CELL_SIZE);
+    ctx.lineTo(G.boardW * CELL_SIZE, i * CELL_SIZE);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+// HPのバーのすぐ下に、その味方のチャージのバーを描く。大技のコストで満タンの長さ、たまっていれば光る
+function drawUnitGauge(u, c) {
+  if (G.def.tutorial) { return; }
+  const w = CELL_SIZE * UNIT_BAR_WIDTH_RATE;
+  const left = c.cx - w / 2;
+  // 粒が届いた直後は、上下にふくらませる
+  const grow = UNIT_CHARGE_BAR_HEIGHT * CHARGE_GAUGE_POP_SCALE * gaugePopRate(u);
+  const baseTop = c.cy - CELL_SIZE / 2 + CELL_SIZE * UNIT_BAR_TOP_RATE + UNIT_HP_BAR_HEIGHT + UNIT_BAR_BORDER + UNIT_BAR_GAP + UNIT_BAR_BORDER;
+  const top = baseTop - grow / 2;
+  const h = UNIT_CHARGE_BAR_HEIGHT + grow;
+  const g = shownGaugeExact(u);   // 流している間は、だんだん伸びる
+  const rate = Math.min(1, g / BIG_SKILL_COST);
+  ctx.fillStyle = COLORS.barBack;
+  ctx.fillRect(left - UNIT_BAR_BORDER, top - UNIT_BAR_BORDER, w + UNIT_BAR_BORDER * 2, h + UNIT_BAR_BORDER * 2);
+  if (gaugePopRate(u) > 0 || gaugeFlowing(u)) {
+    // 流している間と合計を出した直後は、線の色で光らせる
+    ctx.fillStyle = COLORS.chargeText;
+    ctx.fillRect(left, top, w * rate, h);
+  } else if (g >= BIG_SKILL_COST) {
+    // 大技が撃てる：明るい色でゆっくり点滅
+    const wave = (1 - Math.cos(nowMs() / GAUGE_GLOW_MS * Math.PI * 2)) / 2;
+    const keep = ctx.globalAlpha;
+    ctx.globalAlpha = keep * (UNIT_GAUGE_GLOW_MIN_ALPHA + (1 - UNIT_GAUGE_GLOW_MIN_ALPHA) * wave);
+    ctx.fillStyle = COLORS.unitGaugeFull;
+    ctx.fillRect(left, top, w, h);
+    ctx.globalAlpha = keep;
+  } else {
+    ctx.fillStyle = COLORS.chargeBar;
+    ctx.fillRect(left, top, w * rate, h);
+  }
+  // 小技のコストの位置に目盛り
+  ctx.fillStyle = COLORS.text;
+  ctx.fillRect(left + w * (SMALL_SKILL_COST / BIG_SKILL_COST), top, 1, h);
+}
+
+// チュートリアルで光らせるマスに、点滅する枠を描く
+function drawGuideCell() {
+  if (!isGuided() || G.phase !== "player" || isBusy()) { return; }
+  const c = tutorialGuideCell();
+  if (!c) { return; }
+  const wave = (1 - Math.cos(nowMs() / GUIDE_PULSE_MS * Math.PI * 2)) / 2;   // 0〜1を行き来する
+  ctx.globalAlpha = GUIDE_MIN_ALPHA + (1 - GUIDE_MIN_ALPHA) * wave;
+  ctx.strokeStyle = COLORS.guide;
+  ctx.lineWidth = GUIDE_LINE_WIDTH;
+  ctx.strokeRect(c.x * CELL_SIZE + GUIDE_LINE_WIDTH / 2, c.y * CELL_SIZE + GUIDE_LINE_WIDTH / 2, CELL_SIZE - GUIDE_LINE_WIDTH, CELL_SIZE - GUIDE_LINE_WIDTH);
+  ctx.globalAlpha = 1;
+}
+
+// 今の画面揺れの量（揺れの終わりに向けて弱くなる）
+function currentShake() {
+  const now = nowMs();
+  for (const f of fx) {
+    const t = (now - f.start) / f.dur;
+    if (f.kind === "shake" && t >= 0 && t < 1) {
+      const power = SHAKE_PX * (1 - t);
+      return { x: (Math.random() * 2 - 1) * power, y: (Math.random() * 2 - 1) * power };
+    }
+  }
+  return { x: 0, y: 0 };
+}
+
+// エフェクトをまとめて描く。終わったものは捨てる
+function drawFx() {
+  const now = nowMs();
+  fx = fx.filter(function (f) { return now - f.start < f.dur; });
+  // ダメージ数字は光に隠れないよう最後に描く（並べ替えて popup を後ろへ）
+  const ordered = fx.filter(function (f) { return f.kind !== "popup"; }).concat(fx.filter(function (f) { return f.kind === "popup"; }));
+  for (const f of ordered) {
+    const t = (now - f.start) / f.dur;   // 0〜1の進み具合
+    if (t < 0) { continue; }             // まだ始まっていない
+    const fade = 1 - t;
+    if (f.kind === "link") {
+      // 送り元から味方へつながる線。伸びる → 光が流れる → 消える
+      const a = cellCenter(f.sx, f.sy);
+      const b = cellCenter(f.tx, f.ty);
+      const passed = now - f.start;
+      let reach = 1;   // 線の伸び具合（0〜1）
+      let alpha = 1;   // 線の濃さ
+      if (passed < CHARGE_LINK_GROW_MS) {
+        reach = passed / CHARGE_LINK_GROW_MS;
+      } else if (passed > CHARGE_LINK_GROW_MS + CHARGE_LINK_FLOW_MS) {
+        alpha = 1 - (passed - CHARGE_LINK_GROW_MS - CHARGE_LINK_FLOW_MS) / CHARGE_LINK_FADE_MS;
+      }
+      const ex = a.cx + (b.cx - a.cx) * reach;
+      const ey = a.cy + (b.cy - a.cy) * reach;
+      ctx.lineCap = "round";
+      // まわりの光
+      ctx.strokeStyle = COLORS.chargeLink + (CHARGE_LINK_GLOW_ALPHA * alpha).toFixed(2) + ")";
+      ctx.lineWidth = CHARGE_LINK_GLOW_WIDTH;
+      ctx.beginPath();
+      ctx.moveTo(a.cx, a.cy);
+      ctx.lineTo(ex, ey);
+      ctx.stroke();
+      // 線
+      ctx.strokeStyle = COLORS.chargeLink + alpha.toFixed(2) + ")";
+      ctx.lineWidth = CHARGE_LINK_WIDTH;
+      ctx.beginPath();
+      ctx.moveTo(a.cx, a.cy);
+      ctx.lineTo(ex, ey);
+      ctx.stroke();
+      // 流れる光（つながってから。送り元から味方の向きへ動く）
+      if (passed >= CHARGE_LINK_GROW_MS) {
+        const flowPassed = passed - CHARGE_LINK_GROW_MS;
+        ctx.setLineDash([CELL_SIZE * CHARGE_LINK_DASH.on, CELL_SIZE * CHARGE_LINK_DASH.off]);
+        ctx.lineDashOffset = -flowPassed / MS_PER_SECOND * CHARGE_LINK_FLOW_SPEED * CELL_SIZE;
+        ctx.strokeStyle = COLORS.chargeLinkCore + alpha.toFixed(2) + ")";
+        ctx.lineWidth = CHARGE_LINK_WIDTH;
+        ctx.beginPath();
+        ctx.moveTo(a.cx, a.cy);
+        ctx.lineTo(b.cx, b.cy);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.lineDashOffset = 0;
+      }
+    } else if (f.kind === "flash") {
+      const c = cellCenter(f.x, f.y);
+      ctx.fillStyle = COLORS.flash + (fade * FLASH_MAX_ALPHA).toFixed(2) + ")";
+      ctx.beginPath();
+      ctx.arc(c.cx, c.cy, CELL_SIZE * FLASH_RADIUS_RATE, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (f.kind === "ko") {
+      // 光りながら広がって薄くなる
+      const c = cellCenter(f.x, f.y);
+      ctx.fillStyle = COLORS.flash + (fade * KO_MAX_ALPHA).toFixed(2) + ")";
+      ctx.beginPath();
+      ctx.arc(c.cx, c.cy, CELL_SIZE * (KO_RADIUS_START_RATE + KO_RADIUS_GROW_RATE * t), 0, Math.PI * 2);
+      ctx.fill();
+    } else if (f.kind === "popup") {
+      const c = cellCenter(f.x, f.y);
+      ctx.globalAlpha = fade;
+      ctx.fillStyle = f.color;
+      // 文字の大きさは、指定があればそれを使う（合計「+3」は大きめ）
+      let fontRate = DAMAGE_POPUP_FONT_RATE;
+      if (f.fontRate) { fontRate = f.fontRate; }
+      ctx.font = "bold " + Math.floor(CELL_SIZE * fontRate) + "px sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(f.text, c.cx, c.cy - CELL_SIZE * DAMAGE_POPUP_START_RATE - DAMAGE_POPUP_RISE * t);
+      ctx.globalAlpha = 1;
+    } else if (f.kind === "charge") {
+      // 周りから光の粒が集まってくる
+      const c = cellCenter(f.x, f.y);
+      for (let i = 0; i < CHARGE_PARTICLE_COUNT; i++) {
+        const ang = Math.PI * 2 * i / CHARGE_PARTICLE_COUNT;
+        const r = CELL_SIZE * CHARGE_RADIUS_RATE * (1 - t);
+        ctx.fillStyle = COLORS.beam + (CHARGE_MIN_ALPHA + (1 - CHARGE_MIN_ALPHA) * t).toFixed(2) + ")";
+        ctx.beginPath();
+        ctx.arc(c.cx + Math.cos(ang) * r, c.cy + Math.sin(ang) * r, CHARGE_PARTICLE_SIZE * (1 + t), 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.fillStyle = COLORS.beamCore + (CHARGE_CORE_ALPHA * t).toFixed(2) + ")";
+      ctx.beginPath();
+      ctx.arc(c.cx, c.cy, CELL_SIZE * CHARGE_CORE_RADIUS_RATE * t, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (f.kind === "beam") {
+      // 端まで伸びて、ゆっくり消える
+      const c = cellCenter(f.x, f.y);
+      // 小技（ビビーム）は大技と同じ割合で伸びて消える
+      const fireRate = BEAM_FIRE_MS / (BEAM_FIRE_MS + BEAM_FADE_MS);
+      let reach = 1;
+      let alpha = 1;
+      if (t < fireRate) {
+        reach = t / fireRate;
+      } else {
+        alpha = 1 - (t - fireRate) / (1 - fireRate);
+      }
+      // 壁で止まるときは壁の手前のふちまで、止まらないときは盤面の外まで伸ばす
+      let full = CELL_SIZE * boardLongSide();
+      if (f.blocked) {
+        full = CELL_SIZE * f.cells + CELL_SIZE / 2;
+      }
+      const len = full * reach;
+      let w = CELL_SIZE * BEAM_WIDTH_RATE;
+      if (f.small) {
+        w = w * BIBEAM_LINE_RATE;   // 小技は細く
+      }
+      ctx.lineCap = "round";
+      ctx.strokeStyle = COLORS.beam + (BEAM_GLOW_ALPHA * alpha).toFixed(2) + ")";
+      ctx.lineWidth = w;
+      ctx.beginPath();
+      ctx.moveTo(c.cx, c.cy);
+      ctx.lineTo(c.cx + f.dx * len, c.cy + f.dy * len);
+      ctx.stroke();
+      ctx.strokeStyle = COLORS.beamCore + alpha.toFixed(2) + ")";
+      ctx.lineWidth = w * BEAM_CORE_WIDTH_RATE;
+      ctx.beginPath();
+      ctx.moveTo(c.cx, c.cy);
+      ctx.lineTo(c.cx + f.dx * len, c.cy + f.dy * len);
+      ctx.stroke();
+    } else if (f.kind === "arc") {
+      // 押した向きに開く衝撃の弧
+      const c = cellCenter(f.x, f.y);
+      const ang = Math.atan2(f.dy, f.dx);
+      ctx.strokeStyle = COLORS.shock + fade.toFixed(2) + ")";
+      ctx.lineWidth = SHOCK_LINE_WIDTH;
+      ctx.beginPath();
+      ctx.arc(c.cx - f.dx * CELL_SIZE * ARC_BACK_RATE, c.cy - f.dy * CELL_SIZE * ARC_BACK_RATE, CELL_SIZE * (ARC_RADIUS_START_RATE + ARC_RADIUS_GROW_RATE * t), ang - ARC_HALF_ANGLE, ang + ARC_HALF_ANGLE);
+      ctx.stroke();
+    } else if (f.kind === "ring") {
+      // 中心から広がる輪
+      const c = cellCenter(f.x, f.y);
+      ctx.strokeStyle = COLORS.shock + fade.toFixed(2) + ")";
+      ctx.lineWidth = RING_LINE_WIDTH;
+      ctx.beginPath();
+      ctx.arc(c.cx, c.cy, CELL_SIZE * (BLAST_RADIUS + 0.5) * t, 0, Math.PI * 2);
+      ctx.stroke();
+    } else if (f.kind === "heal") {
+      // 緑の粒が立ちのぼる
+      const c = cellCenter(f.x, f.y);
+      for (let i = 0; i < HEAL_PARTICLE_COUNT; i++) {
+        const px = c.cx + (i / (HEAL_PARTICLE_COUNT - 1) - 0.5) * CELL_SIZE * HEAL_SPREAD_RATE;
+        const py = c.cy + CELL_SIZE * HEAL_START_RATE - CELL_SIZE * HEAL_RISE_RATE * ((t + i * HEAL_PHASE_STEP) % 1);
+        ctx.fillStyle = COLORS.heal + fade.toFixed(2) + ")";
+        ctx.beginPath();
+        ctx.arc(px, py, HEAL_PARTICLE_SIZE, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else if (f.kind === "areaHeal") {
+      // 範囲回復：範囲のマスが緑に光って消える
+      fillCells(f.cells, COLORS.areaHeal + (AREA_HEAL_CELL_ALPHA * fade).toFixed(2) + ")");
+    }
+  }
+}
+
+// =====================================================================
+// 画面（HUD・コマンドメニュー・情報窓・オーバーレイ）の更新
+// =====================================================================
+function $(id) {
+  return document.getElementById(id);
+}
+
+// ボタンを作る（押したら処理して画面を更新する）
+function makeButton(html, enabled, active, onClick) {
+  const b = document.createElement("button");
+  b.innerHTML = html;
+  b.disabled = !enabled;
+  if (active) {
+    b.className = "on";
+  }
+  b.addEventListener("click", function () { onClick(); refreshUI(); });
+  return b;
+}
+
+// チュートリアルで、案内するボタンだけ光らせ、それ以外は押せなくする
+function applyGuideToButton(b, kind) {
+  if (!isGuided()) { return; }
+  if (tutorialGuideButton() === kind && !isBusy()) {
+    b.classList.add("guideOn");
+    b.disabled = false;
+  } else {
+    b.classList.remove("guideOn");
+    b.disabled = true;
+  }
+}
+
+// 技の説明文（数値は定数から作るので、調整値を変えると説明も変わる）
+function skillDescription(u, mode) {
+  if (mode === "attack") {
+    return "隣の敵に 威力" + ROLE_DEFS[u.role].atk;
+  }
+  if (u.role === "breaker") {
+    if (mode === "small") { return "直線" + BIBEAM_RANGE + "マス貫通 威力" + BIBEAM_DAMAGE; }
+    return "向いた方向の壁か端まで貫通 威力" + BEAM_DAMAGE;
+  }
+  if (u.role === "guard") {
+    if (mode === "small") { return "隣の敵を" + PUSH_DISTANCE + "マス押す 威力" + PUSH_DAMAGE; }
+    return "周囲" + BLAST_RADIUS + "マスを吹き飛ばす 威力" + BLAST_DAMAGE;
+  }
+  if (mode === "small") { return HEAL_RANGE + "マス以内の味方かパラボラを" + HEAL_AMOUNT + "回復"; }
+  return AREA_HEAL_RANGE + "マス以内を選び 周囲" + AREA_HEAL_RADIUS + "マスの味方とパラボラを" + AREA_HEAL_AMOUNT + "回復";
+}
+
+// ----- 上のバー（HUD） -----
+function renderHud() {
+  // 上のバーは幅が狭いので短い名前を出す
+  const stageText = G.def.shortName + "　";
+  $("hudTurn").textContent = stageText + "ターン " + G.turn;
+  const phase = $("hudPhase");
+  if (G.phase === "enemy") {
+    phase.textContent = "敵のターン";
+    phase.style.background = COLORS.forecastEnemy;
+  } else {
+    phase.textContent = "味方のターン";
+    phase.style.background = COLORS.forecastAlly;
+  }
+  if (!G.def.tutorial) {
+    $("chargeText").textContent = "チャージ 毎ターン 自拠点 全員+" + PLAYER_BASE_CHARGE_PER_TURN + " / パラボラ" + G.parabolas.length + "個（" + PARABOLA_SUPPLY_RANGE + "マス以内+" + PARABOLA_CHARGE_PER_TURN + "ずつ）";
+  } else {
+    $("chargeText").textContent = "";
+  }
+  if (!G.def.tutorial && G.def.spawnInterval > 0) {
+    const next = Math.ceil(G.turn / G.def.spawnInterval) * G.def.spawnInterval;
+    $("hudSpawn").textContent = "湧き あと" + (next - G.turn + 1);
+  } else {
+    $("hudSpawn").textContent = "";
+  }
+}
+
+// ----- コマンドメニュー（選んでいる味方の右上に浮かせる。位置は positionCommandMenu） -----
+function isCommandMenuVisible() {
+  const u = selectedUnit();
+  if (!u || !G.menuOpen || G.mode !== "none" || G.phase !== "player" || isBusy()) {
+    return false;
+  }
+  return true;
+}
+function renderCommandMenu() {
+  const menu = $("cmdMenu");
+  if (!isCommandMenuVisible()) {
+    menu.style.display = "none";
+    return;
+  }
+  const u = selectedUnit();
+  const def = ROLE_DEFS[u.role];
+  menu.innerHTML = "";
+  // 項目：通常攻撃 / 小技 / 大技 / 待機（技は説明とコスト付き）
+  function item(kind, label, cost, enabled) {
+    let html = label;
+    if (cost > 0) {
+      html += '<span class="cost">' + cost + '</span>';
+    }
+    if (kind !== "wait") {
+      html += '<span class="desc">' + skillDescription(u, kind) + '</span>';
+    }
+    if (!enabled) {
+      html += '<span class="desc">ゲージが足りない（あと' + (cost - u.gauge) + '）</span>';
+    }
+    const b = makeButton(html, enabled, false, function () { onActionButton(kind); });
+    applyGuideToButton(b, kind);
+    menu.appendChild(b);
+  }
+  item("attack", "通常攻撃", 0, true);
+  item("small", def.smallName, SMALL_SKILL_COST, u.gauge >= SMALL_SKILL_COST);
+  item("big", def.bigName, BIG_SKILL_COST, u.gauge >= BIG_SKILL_COST);
+  item("wait", "待機", 0, true);
+  menu.style.display = "block";
+  positionCommandMenu();
+}
+
+// コマンドメニューを、選んでいる味方の右上に置く（毎フレーム。カメラ・ズーム・歩いている途中の駒についていく）
+// 右の端にはみ出すなら駒の左へ回り込み、上の端にはみ出すなら画面の上端に寄せる
+function positionCommandMenu() {
+  const menu = $("cmdMenu");
+  if (menu.style.display === "none") { return; }
+  const u = selectedUnit();
+  if (!u) { return; }
+  const cam = currentCam();
+  const scale = CELL_SCREEN_PX * zoom / CELL_SIZE;   // CELL_SIZE の絵の1pxが、画面で何pxか
+  const c = unitDrawCenter(u);
+  const cellLeft = (c.cx - CELL_SIZE / 2 - cam.x) * scale;
+  const cellRight = (c.cx + CELL_SIZE / 2 - cam.x) * scale;
+  const cellTop = (c.cy - CELL_SIZE / 2 - cam.y) * scale;
+  const w = menu.offsetWidth;
+  const h = menu.offsetHeight;
+  // 離す量（マス単位の定数を、今の画面での1マスの大きさでpxにする）
+  const offX = CMD_MENU_OFFSET_CELLS.x * CELL_SIZE * scale;
+  const offY = CMD_MENU_OFFSET_CELLS.y * CELL_SIZE * scale;
+  // 横：右上に置き、はみ出すなら駒の左へ
+  let left = cellRight + offX;
+  if (left + w > layout.screen.w - CMD_MENU_EDGE_MARGIN) {
+    left = cellLeft - offX - w;
+  }
+  left = Math.max(CMD_MENU_EDGE_MARGIN, Math.min(left, layout.screen.w - CMD_MENU_EDGE_MARGIN - w));
+  // 縦：下の端を駒のマスの上端から offY だけずらした所に置く。上にはみ出すときは、下へ回り込まずに画面の上端に寄せる
+  // （横はもう駒から離してあるので、縦は駒と同じ高さに重なってもよい）
+  let top = cellTop + offY - h;
+  top = Math.max(CMD_MENU_EDGE_MARGIN, Math.min(top, layout.screen.h - CMD_MENU_EDGE_MARGIN - h));
+  menu.style.left = left + "px";
+  menu.style.top = top + "px";
+}
+
+// ----- 左の情報窓（味方） -----
+function renderAllyInfo() {
+  const box = $("infoAlly");
+  // 戦闘予測を出している間は、予測に場所を譲る
+  if (isForecastVisible()) {
+    box.style.display = "none";
+    return;
+  }
+  box.style.display = "";
+  let u = selectedUnit();
+  if (!u && hoverCell) {
+    u = unitAt(hoverCell.x, hoverCell.y);
+  }
+  if (!u) {
+    box.innerHTML = '<div class="hint">味方をタップして選ぶ<br>青いマスをタップして動かす</div>';
+    return;
+  }
+  const def = ROLE_DEFS[u.role];
+  let state = "未行動";
+  if (u.acted) {
+    state = "行動済み";
+  } else if (u.moved) {
+    state = "移動済み";
+  }
+  box.innerHTML =
+    '<div class="name">' + def.name + '</div>' +
+    'HP ' + u.hp + '/' + u.maxHp + '<div class="bar"><div style="width:' + (Math.max(0, u.hp) / u.maxHp * 100) + '%"></div></div>' +
+    'ゲージ ' + shownGauge(u) + gaugeStateText(shownGauge(u)) + '<br>' +
+    '移動 ' + def.move + '　攻撃 ' + def.atk + '<br>' +
+    '小技 ' + def.smallName + '（' + SMALL_SKILL_COST + '）<br>' +
+    '大技 ' + def.bigName + '（' + BIG_SKILL_COST + '）<br>' +
+    '<span class="hint">' + state + '</span>';
+}
+
+// ゲージで何が撃てるかの短い表示
+function gaugeStateText(g) {
+  if (g >= BIG_SKILL_COST) { return "（大技OK）"; }
+  if (g >= SMALL_SKILL_COST) { return "（小技OK）"; }
+  return "";
+}
+
+// ----- 右の情報窓（敵・拠点・パラボラ） -----
+// 右の情報窓に出すもの（カーソルが乗っているもの、なければクリックしたもの。なければnull）
+function enemyInfoRef() {
+  let c = hoverCell;
+  if (!c || !hpRefAt(c.x, c.y) && !isPlayerBaseAt(c.x, c.y)) {
+    c = inspectCell;
+  }
+  if (!c) { return null; }
+  const ref = hpRefAt(c.x, c.y);
+  if (ref) { return ref; }
+  if (isPlayerBaseAt(c.x, c.y) && G.hasPlayerBase) { return G.playerBase; }
+  return null;
+}
+
+// ----- 立ち絵 -----
+// 左：選んでいる味方。右：右の欄に出ている敵（予測中はその相手の敵）。拠点とパラボラは出さない
+function renderStandees() {
+  const u = selectedUnit();
+  let ally = null;
+  if (u) {
+    ally = { key: u.role, name: ROLE_DEFS[u.role].name };
+  }
+  showStandee($("standeeAlly"), ally, COLORS.standeeAlly);
+  let e = null;
+  const fc = currentForecast();
+  if (fc) {
+    e = enemyAt(pendingFocusCell().x, pendingFocusCell().y);
+    if (!e) {
+      for (const r of fc.rows) {
+        if (r.ref.type && !e) { e = r.ref; }
+      }
+    }
+  } else {
+    const ref = enemyInfoRef();
+    if (ref && ref.type) { e = ref; }
+  }
+  let enemy = null;
+  if (e) {
+    enemy = { key: e.type, name: nameOf(e) };
+  }
+  showStandee($("standeeEnemy"), enemy, COLORS.standeeEnemy);
+}
+// 立ち絵の枠に出す（who が null なら隠す。前と同じ相手なら作り直さない）
+function showStandee(box, who, color) {
+  if (!who) {
+    box.style.display = "none";
+    box.dataset.key = "";
+    return;
+  }
+  box.style.display = "flex";
+  if (box.dataset.key === who.key) { return; }
+  box.dataset.key = who.key;
+  const src = STANDEE_IMAGES[who.key];
+  if (src) {
+    box.className = "standee";
+    box.style.background = "none";
+    box.innerHTML = '<img alt="" src="' + src + '">';
+    return;
+  }
+  box.className = "standee placeholder";
+  box.style.background = color;
+  box.innerHTML = '<div class="sName">' + who.name + '</div><div class="sNote">立ち絵（仮）</div>';
+}
+function renderEnemyInfo() {
+  const box = $("infoEnemy");
+  if (isForecastVisible()) {
+    box.style.display = "none";
+    return;
+  }
+  box.style.display = "";
+  const ref = enemyInfoRef();
+  if (!ref) {
+    if (isTouchDevice()) {
+      box.innerHTML = '<div class="hint">敵や拠点をタップすると、ここに情報が出る</div>';
+    } else {
+      box.innerHTML = '<div class="hint">敵や拠点にカーソルを乗せるか、クリックすると、ここに情報が出る</div>';
+    }
+    return;
+  }
+  let name = "";
+  let note = "";
+  let max = 0;
+  if (ref === G.base) {
+    name = "敵拠点"; note = "壊すと勝利"; max = G.base.maxHp;
+  } else if (ref === G.playerBase) {
+    name = "自拠点"; note = "壊されると敗北<br>毎ターン 味方全員のゲージ+" + PLAYER_BASE_CHARGE_PER_TURN; max = G.playerBase.maxHp;
+  } else if (ref.type === "P") {
+    name = "パラボラ狙い"; note = "一番近いパラボラを壊しに来る<br>攻撃 " + ENEMY_ATK + "　移動 " + ENEMY_MOVE; max = ref.maxHp;
+  } else if (ref.type === "U") {
+    name = "ユニット狙い"; note = "一番近い味方か自拠点を狙う<br>攻撃 " + ENEMY_ATK + "　移動 " + ENEMY_MOVE; max = ref.maxHp;
+  } else {
+    name = "パラボラ"; note = "毎ターン " + PARABOLA_SUPPLY_RANGE + "マス以内の味方のゲージ+" + PARABOLA_CHARGE_PER_TURN; max = PARABOLA_HP;
+  }
+  box.innerHTML =
+    '<div class="name">' + name + '</div>' +
+    'HP ' + Math.max(0, ref.hp) + '/' + max + '<div class="bar"><div style="width:' + (Math.max(0, ref.hp) / max * 100) + '%"></div></div>' +
+    note;
+}
+
+// ----- 右下のボタン（パラボラ設置・ターン終了） -----
+// ----- パラボラ置き場 -----
+// 持っている数（同時に置ける上限 − 盤面にある数）だけアイコンを並べる
+function renderTray() {
+  const tray = $("tray");
+  if (G.def.tutorial) {
+    tray.style.display = "none";
+    return;
+  }
+  tray.style.display = "flex";
+  tray.innerHTML = "";
+  const label = document.createElement("span");
+  label.className = "label";
+  label.textContent = "パラボラ";
+  tray.appendChild(label);
+  const stock = G.def.parabolaMax - G.parabolas.length;
+  const usable = canPlaceParabola();
+  for (let i = 0; i < stock; i++) {
+    const icon = document.createElement("div");
+    icon.className = "icon";
+    icon.textContent = "◡";
+    if (!usable) {
+      icon.classList.add("off");
+    } else if (G.mode === "parabola" && i === 0) {
+      icon.classList.add("picked");   // タップで選んだ状態
+    }
+    icon.addEventListener("pointerdown", onTrayPointerDown);
+    tray.appendChild(icon);
+  }
+  const note = document.createElement("span");
+  note.className = "note";
+  if (G.mode === "parabola") {
+    note.textContent = TRAY_EFFECT_TEXT;   // 選んでいる間は、置くとどうなるかを出す
+  } else if (stock === 0) {
+    note.textContent = "上限まで置いた";
+  } else if (G.placedThisTurn >= PARABOLA_PLACE_PER_TURN) {
+    note.textContent = "次のターンに置ける";
+  } else if (usable && allUnitsActed() && G.phase === "player") {
+    note.textContent = "パラボラを置くか、ターン終了";
+  } else if (usable) {
+    note.textContent = "盤面へドラッグして置く";
+  }
+  // 光らせる：全員動いたのにまだ置けるとき、またはチュートリアル2で置く手順のとき
+  let glow = usable && allUnitsActed() && G.phase === "player";
+  if (isTutorial2() && G.tutStep === "place" && usable) {
+    glow = true;
+  }
+  tray.classList.toggle("waiting", glow);
+  tray.appendChild(note);
+}
+
+// ----- 右下のボタン -----
+function renderActionButtons() {
+  const be = $("btnEnd");
+  be.disabled = G.phase !== "player" || isBusy();
+  be.classList.remove("guideOn");
+  applyGuideToButton(be, "end");
+  // できることがなくなったら、ターン終了ボタンを光らせる（チュートリアルは案内があるので光らせない）
+  let glow = false;
+  if (!isGuided() && !be.disabled && nothingLeftToDo()) {
+    glow = true;
+  }
+  be.classList.toggle("endGlow", glow);
+}
+
+// ----- 勝敗・クリアの画面 -----
+function renderResult() {
+  const ov = $("resultOverlay");
+  if ((G.phase !== "win" && G.phase !== "lose") || isBusy()) {
+    ov.style.display = "none";
+    return;
+  }
+  ov.style.display = "flex";
+  if (isGuided()) {
+    $("resultTitle").textContent = G.def.shortName + " クリア";
+  } else if (G.phase === "win") {
+    $("resultTitle").textContent = "勝利";
+  } else {
+    $("resultTitle").textContent = "敗北";
+  }
+  // 勝ったときだけ、次のステージがあれば「次へ」を光らせて出す
+  const next = nextStageOf(G.stage);
+  if (G.phase === "win" && next) {
+    $("btnNext").textContent = "次へ（" + STAGE_DEFS[next].name + "）";
+    $("btnNext").style.display = "";
+    $("btnNext").classList.add("guideOn");
+  } else {
+    $("btnNext").style.display = "none";
+  }
+}
+
+// ----- チュートリアルの指示文 -----
+function renderGuide() {
+  const guide = $("guide");
+  if (isGuided() && !isBusy() && tutorialText() !== "" && G.phase === "player") {
+    guide.textContent = tutorialText();
+    guide.style.fontSize = GUIDE_TEXT_FONT + "px";
+    guide.style.display = "block";
+  } else {
+    guide.style.display = "none";
+  }
+}
+
+// ----- 置き場からのドラッグ＆ドロップ -----
+let trayDrag = null;      // ドラッグ中 { pointerId, startX, startY, moved }
+let trayDragCell = null;  // ドラッグ中に指している盤面のマス（盤面の外ならnull）
+
+// 画面上の位置（clientX/Y）を盤面のマスに変える。盤面の外ならnull
+function cellFromClient(cx, cy) {
+  const c = clientToCellRaw(cx, cy);
+  if (!inBoard(c.x, c.y)) { return null; }
+  return c;
+}
+
+// 画面上の位置（clientX/Y）を、カメラの位置も足して盤面のマスにする（盤面の外のこともある）
+function clientToCellRaw(cx, cy) {
+  const r = canvas.getBoundingClientRect();
+  const cam = currentCam();
+  const px = (cx - r.left) / r.width * viewPxW() + cam.x;    // 絵の上の位置（CELL_SIZE の単位のpx）
+  const py = (cy - r.top) / r.height * viewPxH() + cam.y;
+  return { x: Math.floor(px / CELL_SIZE), y: Math.floor(py / CELL_SIZE) };
+}
+
+function moveGhost(cx, cy) {
+  const g = $("dragGhost");
+  g.style.left = cx + "px";
+  g.style.top = cy + "px";
+}
+
+function onTrayPointerDown(ev) {
+  if (!canPlaceParabola()) { return; }
+  ev.preventDefault();
+  ev.currentTarget.setPointerCapture(ev.pointerId);
+  trayDrag = { pointerId: ev.pointerId, startX: ev.clientX, startY: ev.clientY, moved: false };
+  // パラボラを置くモードにして、置けるマスを光らせる
+  G.selectedId = -1;
+  G.menuOpen = false;
+  G.mode = "parabola";
+  // つかんでいる間は、置くとどうなるかを出す（置き場は作り直さない：つかんでいるアイコンが消えるため）
+  const note = $("tray").querySelector(".note");
+  if (note) { note.textContent = TRAY_EFFECT_TEXT; }
+  ev.currentTarget.addEventListener("pointermove", onTrayPointerMove);
+  ev.currentTarget.addEventListener("pointerup", onTrayPointerUp);
+  ev.currentTarget.addEventListener("pointercancel", onTrayPointerCancel);
+  renderCommandMenu();
+  renderAllyInfo();
+}
+
+function onTrayPointerMove(ev) {
+  if (!trayDrag || ev.pointerId !== trayDrag.pointerId) { return; }
+  // 少しでも動いたらドラッグとして扱い、お皿を指につける
+  if (!trayDrag.moved) {
+    trayDrag.moved = true;
+    const g = $("dragGhost");
+    g.style.display = "flex";
+    g.style.opacity = DRAG_GHOST_ALPHA;
+  }
+  moveGhost(ev.clientX, ev.clientY);
+  lastPointer = { x: ev.clientX, y: ev.clientY, inside: true };
+  trayDragCell = cellFromClient(ev.clientX, ev.clientY);
+}
+
+function endTrayDrag(ev) {
+  ev.currentTarget.removeEventListener("pointermove", onTrayPointerMove);
+  ev.currentTarget.removeEventListener("pointerup", onTrayPointerUp);
+  ev.currentTarget.removeEventListener("pointercancel", onTrayPointerCancel);
+  $("dragGhost").style.display = "none";
+  trayDrag = null;
+  trayDragCell = null;
+}
+
+function onTrayPointerUp(ev) {
+  if (!trayDrag || ev.pointerId !== trayDrag.pointerId) { return; }
+  const moved = trayDrag.moved;
+  const cell = cellFromClient(ev.clientX, ev.clientY);
+  endTrayDrag(ev);
+  if (!moved) {
+    // 動かさずに離した＝タップ。置くモードのまま、次に盤面のマスをタップすると置ける
+    refreshUI();
+    return;
+  }
+  if (cell && containsCell(targetCells(), cell.x, cell.y)) {
+    placeParabola(cell.x, cell.y);
+  } else {
+    // 置けないマスや盤面の外で離したら、置き場に戻す
+    G.mode = "none";
+  }
+  refreshUI();
+}
+
+function onTrayPointerCancel(ev) {
+  endTrayDrag(ev);
+  G.mode = "none";
+  refreshUI();
+}
+
+// ----- 開発用のログ（Dキーで表示） -----
+function renderDebug() {
+  const box = $("debugLog");
+  if (!debugVisible) {
+    box.style.display = "none";
+    return;
+  }
+  box.style.display = "block";
+  box.innerHTML = "";
+  for (const line of G.log) {
+    const d = document.createElement("div");
+    d.textContent = line;
+    box.appendChild(d);
+  }
+  box.scrollTop = box.scrollHeight;
+}
+
+// ----- 大技のカットイン -----
+function showCutin(name, color) {
+  if (typeof document === "undefined" || !canvas) { return; }
+  const el = $("cutin");
+  $("cutinText").textContent = name;
+  el.style.background = color;
+  el.style.height = (layout.screen.h * CUTIN_HEIGHT_RATE) + "px";
+  el.classList.remove("show");
+  void el.offsetWidth;
+  el.classList.add("show");
+}
+
+// ----- ターンの帯（味方のターン／敵のターン） -----
+function showBanner(text, isEnemy) {
+  if (typeof document === "undefined" || !canvas) { return; }
+  const b = $("banner");
+  b.textContent = text;
+  if (isEnemy) {
+    b.style.background = COLORS.forecastEnemy;
+  } else {
+    b.style.background = COLORS.forecastAlly;
+  }
+  // アニメを最初からやり直す
+  b.classList.remove("show");
+  void b.offsetWidth;
+  b.classList.add("show");
+}
+
+// 画面全体を更新する
+function refreshUI() {
+  renderHud();
+  renderTray();
+  renderCommandMenu();
+  renderAllyInfo();
+  renderEnemyInfo();
+  renderActionButtons();
+  renderGuide();
+  renderForecast();
+  renderStandees();
+  renderResult();
+  renderDebug();
+  placeTray();   // 縦の画面では、下の欄の高さに合わせて置き場を置き直す
+}
+
+// 予測のHPバーの、減る分（増える分）の今の濃さ。パネルと盤面で同じ値を使ってそろえる
+// 周期の頭で一番濃く、半分で一番薄くなる（なめらかに行き来する）
+function forecastBlinkAlpha() {
+  const phase = (realMs() % FORECAST_BLINK_MS) / FORECAST_BLINK_MS;   // 0〜1
+  const wave = (Math.cos(phase * Math.PI * 2) + 1) / 2;               // 1 → 0 → 1
+  return FORECAST_BLINK_MIN_ALPHA + (1 - FORECAST_BLINK_MIN_ALPHA) * wave;
+}
+
+// 予測パネルの明滅する部分（class="blink"）の濃さを、毎フレーム合わせる
+// （CSSのアニメにすると、パネルを作り直すたびに最初からになり、盤面とずれるため）
+function updateForecastBlink() {
+  const alpha = String(forecastBlinkAlpha());
+  for (const el of document.querySelectorAll(".fc .blink")) {
+    el.style.opacity = alpha;
+  }
+}
+
+// HPバー（予測パネル用）のHTML
+function hpBarHtml(r) {
+  const before = Math.max(0, r.before) / r.max * 100;
+  const after = Math.max(0, r.after) / r.max * 100;
+  let html = '<div class="bar" style="width:' + FORECAST_HP_BAR_WIDTH + 'px;background:' + COLORS.hpBack + '">';
+  if (r.heal) {
+    html += '<div style="left:0;width:' + before + '%;background:' + COLORS.hpRemain + '"></div>';
+    html += '<div class="blink" style="left:' + before + '%;width:' + (after - before) + '%;background:' + COLORS.hpHeal + '"></div>';
+  } else {
+    html += '<div style="left:0;width:' + after + '%;background:' + COLORS.hpRemain + '"></div>';
+    html += '<div class="blink" style="left:' + after + '%;width:' + (before - after) + '%;background:' + COLORS.hpLoss + '"></div>';
+  }
+  return html + '</div>';
+}
+
+// 予測パネルの案内文
+function forecastHintText() {
+  if (isTouchDevice()) {
+    return "もう一度タップで決定";
+  }
+  return "もう一度押すと決定（右クリック / Esc で取り消し）";
+}
+
+// 戦闘予測を出しているか
+function isForecastVisible() {
+  return currentForecast() !== null && G.phase === "player" && !isBusy();
+}
+
+// 戦闘予測を盤面の外に出す。左の列に味方側、右の列に相手側（複数なら当たる数と撃破数）
+function renderForecast() {
+  const boxA = $("fcAlly");
+  const boxE = $("fcEnemy");
+  if (!isForecastVisible()) {
+    boxA.style.display = "none";
+    boxE.style.display = "none";
+    return;
+  }
+  const fc = currentForecast();
+  const u = fc.unit;
+  const def = ROLE_DEFS[u.role];
+  // 左：味方
+  let left = '<div class="name">' + def.name + '</div>';
+  left += 'HP ' + u.hp + '/' + u.maxHp + '<br>';
+  left += '「' + skillName(u, fc.mode) + '」<br>';
+  if (fc.cost > 0) {
+    left += 'ゲージ ' + u.gauge + ' → ' + (u.gauge - fc.cost);
+  } else {
+    left += 'ゲージ ' + u.gauge + '（使わない）';
+  }
+  // 右：相手
+  let right = "";
+  const multi = fc.mode === "big";   // 大技は複数に当たる技
+  if (fc.rows.length === 0) {
+    right = '<div class="name">当たる相手なし</div>';
+  } else if (!multi) {
+    const r = fc.rows[0];
+    right = '<div class="name">' + r.name + '</div>';
+    if (r.heal) {
+      right += '<div class="big" style="color:' + COLORS.hpHeal + '">+' + (r.after - r.before) + '</div>';
+    } else {
+      right += '<div class="big">-' + r.amount + '</div>';
+    }
+    right += 'HP ' + r.before + ' → ' + Math.max(0, r.after);
+    if (!r.heal && r.after <= 0) {
+      right += '　<span class="ko">撃破</span>';
+    }
+    right += hpBarHtml(r);
+    if (r.push) {
+      right += '<div>' + r.push.dist + 'マス押し出す</div>';
+    }
+  } else {
+    // 複数：当たる数と撃破数のまとめ。拠点に当たるときは拠点のHPも出す
+    let hitCount = 0;
+    let koCount = 0;
+    let baseRow = null;
+    for (const r of fc.rows) {
+      if (r.ref === G.base) {
+        baseRow = r;
+        continue;
+      }
+      hitCount++;
+      if (r.after <= 0) { koCount++; }
+    }
+    right = '<div class="big">-' + fc.rows[0].amount + '</div>';
+    right += '<div class="name">命中 ' + hitCount + '体　<span class="ko">撃破 ' + koCount + '体</span></div>';
+    if (baseRow) {
+      right += '敵拠点 HP ' + baseRow.before + ' → ' + Math.max(0, baseRow.after);
+      right += hpBarHtml(baseRow);
+    }
+    if (fc.rows[0].push) {
+      right += '<div>当たった敵を押し出す</div>';
+    }
+  }
+  right += '<div class="hint">' + forecastHintText() + '<button id="btnForecastCancel">取り消し</button></div>';
+  boxA.innerHTML = left;
+  boxE.innerHTML = right;
+  $("btnForecastCancel").addEventListener("click", function () { cancelInput(); refreshUI(); });
+  boxA.style.display = "block";
+  boxE.style.display = "block";
+}
+
+// タッチ操作の端末か（説明文を「タップ」と「クリック」で出し分ける）
+function isTouchDevice() {
+  return window.matchMedia("(pointer: coarse)").matches;
+}
+
+// 画面の倍率（1920×1080をウィンドウに収める。縦横の比率はそのまま）
+let screenScale = 1;
+let layoutSize = { w: 0, h: 0 };   // 最後に配置を決めたときのウィンドウの大きさ
+
+// 画面の配置を決める。中の配置はいつも同じで、ウィンドウに合わせて全体の倍率だけ変える
+function applyLayout() {
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  layoutSize = { w: w, h: h };
+  // ウィンドウが縦長なら縦持ち用の画面、横長なら横持ち用の画面を使う
+  const wasPortrait = layout.portrait;
+  if (h > w) {
+    layout = LAYOUT_PORTRAIT;
+  } else {
+    layout = LAYOUT_LANDSCAPE;
+  }
+  const sw = layout.screen.w;
+  const sh = layout.screen.h;
+  // 余白と、上のコンセプトの文の場所を引いた広さに収まる倍率にする
+  screenScale = Math.min((w - SCREEN_MARGIN * 2) / sw, (h - SCREEN_MARGIN * 2 - CONCEPT_OUTSIDE_HEIGHT) / sh);
+  const root = document.documentElement.style;
+  root.setProperty("--screen-w", sw + "px");
+  root.setProperty("--screen-h", sh + "px");
+  root.setProperty("--screen-scale", String(screenScale));
+  root.setProperty("--ui", String(layout.uiScale));
+  root.setProperty("--overlay-alpha", String(OVERLAY_ALPHA));
+  root.setProperty("--panel-w", layout.panelWidth + "px");
+  let standee = STANDEE_SIZE;
+  if (layout.portrait) { standee = STANDEE_SIZE_PORTRAIT; }
+  root.setProperty("--standee-w", standee.w + "px");
+  root.setProperty("--standee-h", standee.h + "px");
+  root.setProperty("--cmd-menu-w", (CMD_MENU_WIDTH * layout.uiScale * CMD_MENU_SCALE) + "px");
+  // コマンドメニューの中だけ、--ui（大きさの倍率）を CMD_MENU_SCALE 倍にする（文字や余白は calc(…* var(--ui)) で書いてあるため）
+  $("cmdMenu").style.setProperty("--ui", String(layout.uiScale * CMD_MENU_SCALE));
+  root.setProperty("--concept-outside", CONCEPT_OUTSIDE_HEIGHT + "px");
+  root.setProperty("--letterbox", LETTERBOX_COLOR);
+  root.setProperty("--screen-bg", SCREEN_BG_COLOR);
+  root.setProperty("--screen-frame-color", COLORS.screenFrame);
+  // 枠線は画面と一緒に縮むので、倍率で割っておくと、ウィンドウ上ではいつも同じ太さに見える
+  root.setProperty("--screen-frame-w", (SCREEN_FRAME_WIDTH / screenScale) + "px");
+  // フィールドの上に重ねる欄を置く（横：四隅と下の真ん中、縦：上と下）
+  $("hud").style.left = layout.hud.x + "px";
+  $("hud").style.top = layout.hud.y + "px";
+  $("topRight").style.right = layout.minimap.x + "px";
+  $("topRight").style.top = layout.minimap.y + "px";
+  $("sideLeft").style.left = layout.panelLeft.x + "px";
+  $("sideLeft").style.bottom = layout.panelLeft.y + "px";
+  $("sideRight").style.right = layout.panelRight.x + "px";
+  $("sideRight").style.bottom = layout.panelRight.y + "px";
+  $("guide").style.top = layout.guide.y + "px";
+  placeTray();
+  // コンセプトの文：ゲーム画面の枠のすぐ上（枠の外）に出す
+  const concept = $("conceptOutside");
+  concept.innerHTML = "";
+  const conceptSpan = document.createElement("span");   // 文の幅をはかるために span で包む
+  conceptSpan.textContent = CONCEPT_TEXT;
+  concept.appendChild(conceptSpan);
+  const frameTop = h / 2 + CONCEPT_OUTSIDE_HEIGHT / 2 - sh * screenScale / 2;   // 枠の上端（ウィンドウ上のpx）
+  concept.style.top = (frameTop - CONCEPT_OUTSIDE_HEIGHT) + "px";
+  root.setProperty("--concept-from", COLORS.conceptFrom);
+  root.setProperty("--concept-to", COLORS.conceptTo);
+  // 文がウィンドウの幅に入りきらないときは、入る大きさまで文字を小さくする
+  root.setProperty("--concept-font", CONCEPT_FONT_SIZE + "px");
+  const textW = conceptSpan.getBoundingClientRect().width;
+  const roomW = w - SCREEN_MARGIN * 2;
+  if (textW > roomW) {
+    root.setProperty("--concept-font", (CONCEPT_FONT_SIZE * roomW / textW) + "px");
+  }
+  root.setProperty("--tray-icon", (TRAY_ICON_SIZE * layout.uiScale) + "px");
+  // ドラッグ中のお皿は画面の外側（倍率がかからない場所）にあるので、倍率をかけた大きさにする
+  root.setProperty("--ghost-size", (TRAY_ICON_SIZE * layout.uiScale * screenScale) + "px");
+  canvas.style.width = sw + "px";
+  canvas.style.height = sh + "px";
+  // 向きが変わったら、絵の細かさを画面に合わせ直し、倍率とカメラを今の画面に収め直す
+  if (canvas.width !== sw || canvas.height !== sh) {
+    canvas.width = sw;
+    canvas.height = sh;
+  }
+  if (G && wasPortrait !== layout.portrait) {
+    zoom = zoomStart();
+    centerCamOnFirstAlly(false);
+  }
+  root.setProperty("--cutin-ms", CUTIN_MS + "ms");
+  root.setProperty("--guide-pulse", GUIDE_PULSE_MS + "ms");
+  root.setProperty("--end-glow-period", END_GLOW_PERIOD_MS + "ms");
+  root.setProperty("--end-glow-rgb", COLORS.endGlow);
+  root.setProperty("--banner-ms", PHASE_BANNER_MS + "ms");
+}
+
+// パラボラの置き場を置く
+// 横：下の真ん中。縦：下の欄（左右の高いほう）のすぐ上に、横いっぱいに置く（欄の高さはコマンドを開くと変わるので、そのたびに置き直す）
+function placeTray() {
+  const tray = $("tray");
+  const be = $("btnEnd");
+  if (!layout.portrait) {
+    $("hud").style.maxWidth = "";
+    // ターン終了ボタン：右端を敵の欄の左端からすき間だけあけた所に置く
+    const btnRight = layout.panelRight.x + layout.panelWidth + END_BTN_GAP;
+    be.style.left = "";
+    be.style.right = btnRight + "px";
+    be.style.bottom = TRAY_POS.y + "px";
+    be.style.width = (END_BTN_SIZE.w * layout.uiScale) + "px";
+    be.style.height = Math.max(tray.offsetHeight, END_BTN_SIZE.h * layout.uiScale) + "px";
+    // パラボラ置き場：ボタンの左に、すき間をあけて右寄せで置く
+    tray.style.left = "auto";   // CSSの「真ん中寄せ」を外して、右からの位置で置く
+    tray.style.right = (btnRight + END_BTN_SIZE.w * layout.uiScale + END_BTN_GAP) + "px";
+    tray.style.transform = "none";
+    tray.style.bottom = TRAY_POS.y + "px";
+    // 立ち絵：それぞれの欄のすぐ上
+    placeStandee($("standeeAlly"), "left", layout.panelLeft.x, layout.panelLeft.y + $("sideLeft").offsetHeight + STANDEE_GAP);
+    placeStandee($("standeeEnemy"), "right", layout.panelRight.x, layout.panelRight.y + $("sideRight").offsetHeight + STANDEE_GAP);
+    return;
+  }
+  // 上の左のターン表示が、右のミニマップと重ならないように幅をしぼる（入りきらなければ折り返す）
+  $("hud").style.maxWidth = (layout.screen.w - layout.hud.x - layout.minimap.x - $("topRight").offsetWidth - TRAY_POS_PORTRAIT.gap) + "px";
+  const below = Math.max($("sideLeft").offsetHeight, $("sideRight").offsetHeight);
+  const btnW = END_BTN_WIDTH_PORTRAIT * layout.uiScale;
+  const trayBottom = layout.panelLeft.y + below + TRAY_POS_PORTRAIT.gap;
+  // パラボラ置き場：横いっぱいから、右端のターン終了ボタンの分だけ空ける
+  tray.style.left = TRAY_POS_PORTRAIT.x + "px";
+  tray.style.right = (TRAY_POS_PORTRAIT.x + btnW + TRAY_POS_PORTRAIT.gap) + "px";
+  tray.style.transform = "none";
+  tray.style.bottom = trayBottom + "px";
+  // ターン終了ボタン：その段の右端。高さはパラボラ置き場にそろえる
+  be.style.left = "";
+  be.style.right = TRAY_POS_PORTRAIT.x + "px";
+  be.style.bottom = trayBottom + "px";
+  be.style.width = btnW + "px";
+  be.style.height = Math.max(tray.offsetHeight, END_BTN_SIZE.h * layout.uiScale) + "px";
+  // 立ち絵：パラボラの段のすぐ上（下の欄が伸び縮みしても、置き場の段はずらさない）
+  const standeeBottom = trayBottom + Math.max(tray.offsetHeight, END_BTN_SIZE.h * layout.uiScale) + STANDEE_GAP;
+  placeStandee($("standeeAlly"), "left", layout.panelLeft.x, standeeBottom);
+  placeStandee($("standeeEnemy"), "right", layout.panelRight.x, standeeBottom);
+}
+
+// 立ち絵の枠を置く（side は "left" か "right"。x は画面の端から、bottom は画面の下端からのpx）
+function placeStandee(box, side, x, bottom) {
+  if (side === "left") {
+    box.style.left = x + "px";
+    box.style.right = "";
+  } else {
+    box.style.right = x + "px";
+    box.style.left = "";
+  }
+  box.style.bottom = bottom + "px";
+}
+
+// パネルを更新する（画面の準備ができる前は何もしない）
+function refreshUIIfReady() {
+  if (G && canvas) {
+    refreshUI();
+  }
+}
+
+// 遊び方の文（数値は定数から作る）
+function buildHelpText() {
+  $("helpText").innerHTML =
+    "目的：右上の敵拠点を壊す。味方が全滅するか、左下の自拠点が壊されたら負け。<br>" +
+    "味方をタップして選び、青いマスをタップして動かす。行動を選ぶまでは何度でも動き直せる。<br>" +
+    "動かずに行動したいときは、選んだ駒をもう一度タップ。<br>" +
+    "攻撃や技は、相手を1回タップで戦闘予測、もう一度タップで決定。<br>" +
+    "パラボラは置き場から盤面へドラッグして置く（毎ターン1個）。<br>" +
+    "灰色のブロックは壁。だれも通れず、パラボラも置けない。ビームも壁で止まる。<br>" +
+    "盤面が大きいステージは、駒のない所をドラッグするとスクロールする。右のミニマップをクリックすると、その場所へ移る。<br>" +
+    "味方のターンの始まりに、味方全員がそれぞれ「パラボラの数＋自拠点の分」だけゲージを受け取る。技は使う本人のゲージで撃つ。<br>" +
+    "右クリックかEscで取り消し。";
+}
+
+// =====================================================================
+// 起動
+// =====================================================================
+let debugVisible = false;   // 開発用ログを出しているか
+let inspectCell = null;     // タップして情報を見ている敵などのマス
+
+function loop() {
+  // ウィンドウの大きさが変わっていたら配置をやり直す
+  // （スマホは読み込み直後に大きさが変わっても resize が来ないことがあるため、毎フレーム見る）
+  if (window.innerWidth !== layoutSize.w || window.innerHeight !== layoutSize.h) {
+    applyLayout();
+    refreshUIIfReady();
+  }
+  edgeScroll();
+  draw();
+  drawMinimap();
+  positionCommandMenu();
+  updateForecastBlink();
+  requestAnimationFrame(loop);
+}
+
+function init() {
+  canvas = $("cv");
+  // フィールドは画面いっぱい。絵は CELL_SIZE の大きさで描き、画面の細かさで出す（ぼやけないように、描く前に拡大する）
+  canvas.width = layout.screen.w;
+  canvas.height = layout.screen.h;
+  ctx = canvas.getContext("2d");
+  applyLayout();
+  window.addEventListener("resize", function () { applyLayout(); refreshUI(); });
+  newGame();
+  buildHelpText();
+  $("startOverlay").style.display = "flex";
+
+  // ミニマップ：押したらその場所へ（なめらかに）、押したまま動かしたらついてくる
+  let minimapDown = false;
+  $("minimap").addEventListener("pointerdown", function (ev) {
+    minimapDown = true;
+    $("minimap").setPointerCapture(ev.pointerId);
+    minimapJump(ev, true);
+  });
+  $("minimap").addEventListener("pointermove", function (ev) {
+    if (minimapDown) { minimapJump(ev, false); }
+  });
+  $("minimap").addEventListener("pointerup", function () { minimapDown = false; });
+  $("minimap").addEventListener("pointercancel", function () { minimapDown = false; });
+
+  // 画面上の位置をマス座標に変える（カメラの位置も足す）
+  function cellFromEvent(ev) {
+    return clientToCellRaw(ev.clientX, ev.clientY);
+  }
+  // マウスとタッチを同じ処理で受ける（左ボタンとタッチだけ）
+  // マウスホイールで拡大・縮小（カーソルの下のマスを中心に）。奥に回すと拡大、手前に回すと縮小
+  canvas.addEventListener("wheel", function (ev) {
+    ev.preventDefault();
+    const rate = clientToScreenRate(ev.clientX, ev.clientY);
+    if (ev.deltaY < 0) {
+      setZoom(zoom * ZOOM_STEP, rate.x, rate.y);
+    } else if (ev.deltaY > 0) {
+      setZoom(zoom / ZOOM_STEP, rate.x, rate.y);
+    }
+  }, { passive: false });
+
+  // 押した指（マウス）を盤面がつかまえる。指がもう離れているなど、つかまえられないときは何もしない
+  function capturePointer(ev) {
+    try {
+      canvas.setPointerCapture(ev.pointerId);
+    } catch (e) {
+      // つかまえられなくても、そのまま続ける（盤面の上で離せば普通に届く）
+    }
+  }
+
+  // 2本指の間の距離と、まん中の点
+  function touchPair() {
+    const pts = Array.from(touches.values());
+    return {
+      dist: Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y),
+      midX: (pts[0].x + pts[1].x) / 2,
+      midY: (pts[0].y + pts[1].y) / 2,
+    };
+  }
+
+  canvas.addEventListener("pointerdown", function (ev) {
+    if (ev.button !== 0) { return; }
+    // 指が2本になったら、ピンチで拡大・縮小する（1本目で始めたドラッグやスクロールは取り消す）
+    if (ev.pointerType === "touch") {
+      touches.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+      if (touches.size === 2) {
+        capturePointer(ev);
+        pan = null;
+        pinch = { dist: touchPair().dist, zoom: zoom };
+        refreshUI();
+        return;
+      }
+    }
+    if (pinch) { return; }
+    lastPointer = { x: ev.clientX, y: ev.clientY, inside: true };
+    capturePointer(ev);
+    // 押したまま少し動かしたらスクロール、動かさずに離したらクリック（味方の移動はクリックだけ）
+    // 味方・敵・拠点・パラボラの上から始めたときはスクロールしない（noPan）。拠点とパラボラは押した瞬間に情報を出す
+    const now = currentCam();
+    const c = cellFromEvent(ev);
+    let noPan = false;
+    if (inBoard(c.x, c.y)) {
+      if (unitAt(c.x, c.y) || enemyAt(c.x, c.y)) {
+        noPan = true;
+      } else if (isBaseAt(c.x, c.y) || parabolaAt(c.x, c.y) || (G.hasPlayerBase && isPlayerBaseAt(c.x, c.y))) {
+        noPan = true;
+        inspectCell = { x: c.x, y: c.y };
+      }
+    }
+    pan = { startX: ev.clientX, startY: ev.clientY, camX: now.x, camY: now.y, active: false, dragged: false, noPan: noPan };
+    refreshUI();
+  });
+  canvas.addEventListener("pointermove", function (ev) {
+    if (touches.has(ev.pointerId)) {
+      touches.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+    }
+    // ピンチ中：指の間が広がった割合だけ拡大する（2本指のまん中を中心に）
+    if (pinch) {
+      if (touches.size === 2) {
+        const tp = touchPair();
+        const rate = clientToScreenRate(tp.midX, tp.midY);
+        setZoom(pinch.zoom * tp.dist / pinch.dist, rate.x, rate.y);
+      }
+      return;
+    }
+    lastPointer = { x: ev.clientX, y: ev.clientY, inside: true };
+    // 何もない所（か盤面の外）を押したまま動かしたら、盤面をスクロールする（盤面の外もCAMERA_OVERSCROLL_RATEの分まで映す）
+    if (pan) {
+      const dx = ev.clientX - pan.startX;
+      const dy = ev.clientY - pan.startY;
+      if (Math.hypot(dx, dy) > PAN_DRAG_THRESHOLD) {
+        pan.dragged = true;   // クリックではなくドラッグになった
+        if (!pan.noPan) {
+          pan.active = true;
+        }
+      }
+      if (pan.active) {
+        // 画面上の動きを、絵の上の動きに直す（窓の大きさと画面の倍率で割る）
+        const r = canvas.getBoundingClientRect();
+        setCam(pan.camX - dx / r.width * viewPxW(), pan.camY - dy / r.height * viewPxH(), false);
+        return;
+      }
+    }
+    const c = cellFromEvent(ev);
+    let changed = false;
+    if (inBoard(c.x, c.y)) {
+      if (!hoverCell || hoverCell.x !== c.x || hoverCell.y !== c.y) { changed = true; }
+      hoverCell = { x: c.x, y: c.y };
+    } else {
+      if (hoverCell) { changed = true; }
+      hoverCell = null;
+    }
+    // カーソルのマスが変わったら情報窓だけ更新する
+    if (changed) {
+      renderAllyInfo();
+      renderEnemyInfo();
+    }
+  });
+  canvas.addEventListener("pointerleave", function () {
+    lastPointer.inside = false;
+    hoverCell = null;
+    renderAllyInfo();
+    renderEnemyInfo();
+  });
+  canvas.addEventListener("pointerup", function (ev) {
+    if (ev.button !== 0) { return; }
+    touches.delete(ev.pointerId);
+    // ピンチのあとは、指が全部離れるまでクリックとして扱わない
+    if (pinch) {
+      if (touches.size === 0) { pinch = null; }
+      refreshUI();
+      return;
+    }
+    // スクロールしていたときと、駒や拠点の上からドラッグしたとき（スクロールしない）は、クリックとして扱わない
+    // （駒の上から引きずって、離した先の別のマスをクリックしたことにしないため）
+    const wasDragging = pan && pan.dragged;
+    pan = null;
+    if (wasDragging) {
+      refreshUI();
+      return;
+    }
+    const c = cellFromEvent(ev);
+    if (inBoard(c.x, c.y) && !isBusy()) {
+      onCellClick(c.x, c.y);
+    }
+    refreshUI();
+  });
+  canvas.addEventListener("pointercancel", function (ev) {
+    touches.delete(ev.pointerId);
+    if (touches.size === 0) { pinch = null; }
+    pan = null;
+    refreshUI();
+  });
+  canvas.addEventListener("contextmenu", function (ev) {
+    ev.preventDefault();
+    cancelInput();
+    refreshUI();
+  });
+  document.addEventListener("keydown", function (ev) {
+    if (ev.key === "Escape") {
+      cancelInput();
+      refreshUI();
+    }
+    if (ev.key === DEBUG_KEY) {
+      debugVisible = !debugVisible;
+      renderDebug();
+    }
+  });
+  $("btnEnd").addEventListener("click", function () { endTurn(); refreshUI(); });
+
+  // メニュー
+  $("btnMenu").addEventListener("click", function () { $("menuOverlay").style.display = "flex"; });
+  $("btnMenuClose").addEventListener("click", function () { $("menuOverlay").style.display = "none"; });
+  $("btnRestart").addEventListener("click", function () { $("menuOverlay").style.display = "none"; startStage(G.stage); });
+  $("btnStageSelect").addEventListener("click", function () { $("menuOverlay").style.display = "none"; $("startOverlay").style.display = "flex"; });
+  // スタート画面（ステージの表の順にボタンを並べる）
+  buildStageButtons();
+  // 勝敗の画面
+  $("btnNext").addEventListener("click", function () {
+    const next = nextStageOf(G.stage);
+    if (next) { startStage(next); }
+  });
+  $("btnRetry").addEventListener("click", function () { startStage(G.stage); });
+  $("btnResultSelect").addEventListener("click", function () { $("resultOverlay").style.display = "none"; $("startOverlay").style.display = "flex"; });
+
+  refreshUI();
+  loop();
+}
+
+// スタート画面に、ステージの数だけボタンを作る
+function buildStageButtons() {
+  const box = $("stageButtons");
+  box.innerHTML = "";
+  for (const key of STAGE_ORDER) {
+    const btn = document.createElement("button");
+    btn.textContent = STAGE_DEFS[key].name;
+    btn.addEventListener("click", function () { startStage(key); });
+    box.appendChild(btn);
+  }
+}
+
+// 表で次に並んでいるステージ（最後なら null）
+function nextStageOf(key) {
+  const i = STAGE_ORDER.indexOf(key);
+  if (i < 0 || i + 1 >= STAGE_ORDER.length) { return null; }
+  return STAGE_ORDER[i + 1];
+}
+
+// ステージを始める（オーバーレイを閉じ、ターンの帯を出す）
+function startStage(stage) {
+  $("startOverlay").style.display = "none";
+  $("resultOverlay").style.display = "none";
+  newGame(stage);
+  applyLayout();   // ステージによって置き場の段があるかが変わる
+  showBanner("味方のターン", false);
+  refreshUI();
+}
+
+init();
+</script>
+</body>
+</html>
