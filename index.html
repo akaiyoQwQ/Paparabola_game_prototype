@@ -1452,7 +1452,7 @@ function canPass(x, y) {
 
 // (sx,sy)から(tx,ty)までの最短ルート。maxStepsマス以内、avoidに入っているマスは通らない。
 // 見つかれば出発点を含まないマスの列を、なければnullを返す
-function shortestPath(sx, sy, tx, ty, maxSteps, avoid) {
+function shortestPath(sx, sy, tx, ty, maxSteps, avoid, within) {
   if (sx === tx && sy === ty) { return []; }
   const prev = new Map();
   prev.set(cellKey(sx, sy), null);
@@ -1466,6 +1466,7 @@ function shortestPath(sx, sy, tx, ty, maxSteps, avoid) {
       if (!canPass(nx, ny)) { continue; }
       if (prev.has(cellKey(nx, ny))) { continue; }
       if (containsCell(avoid, nx, ny)) { continue; }
+      if (within && !within.has(cellKey(nx, ny))) { continue; }   // within（マスのキーの集まり）を渡したときは、その中のマスだけを通る
       prev.set(cellKey(nx, ny), { x: cur.x, y: cur.y });
       if (nx === tx && ny === ty) {
         // ゴールから出発点まで逆にたどって並べ直す
@@ -1528,22 +1529,41 @@ function isRouteGoal(u, x, y) {
   if (u.x === x && u.y === y) { return true; }
   return containsCell(tentativeRange(u), x, y);
 }
-// 駒が今いる場所から(x,y)までの一番短いルート（今いる場所を含む）。行けなければnull
+// このターンに通ってよいマス（最初にいた場所から、移動力の中で歩いて行けるマス。最初の場所も入る）のキーの集まり
+// 矢印も歩く道も、この中だけを通す（動ける範囲の外は歩けない）
+function reachKeys(u) {
+  const o = routeOrigin(u);
+  const move = ROLE_DEFS[u.role].move;
+  const keys = new Set();
+  keys.add(cellKey(o.x, o.y));
+  const queue = [{ x: o.x, y: o.y, d: 0 }];
+  while (queue.length > 0) {
+    const cur = queue.shift();
+    if (cur.d >= move) { continue; }
+    for (const d of DIRS) {
+      const nx = cur.x + d.x;
+      const ny = cur.y + d.y;
+      if (!canPass(nx, ny) || keys.has(cellKey(nx, ny))) { continue; }
+      keys.add(cellKey(nx, ny));
+      queue.push({ x: nx, y: ny, d: cur.d + 1 });
+    }
+  }
+  return keys;
+}
+// 駒が今いる場所から(x,y)までの、動ける範囲の中だけを通る一番短いルート（今いる場所を含む）。行けなければnull
 // 矢印は、駒が見えている場所から出す（仮に動かしたあとは、動かした先から）
 function shortestRoute(u, x, y) {
-  const path = shortestPath(u.x, u.y, x, y, G.boardW * G.boardH, []);
+  const path = shortestPath(u.x, u.y, x, y, G.boardW * G.boardH, [], reachKeys(u));
   if (!path) { return null; }
   return [{ x: u.x, y: u.y }].concat(path);
 }
 // ドラッグの矢印を、隣の(x,y)へ1マス伸ばしてよいか
 // ・まだ動いていない味方：歩いたマスの数が移動力より少ないとき
-// ・仮に動かしたあとの味方：そのマスが、最初にいた場所から移動力の中で行けるとき（動ける範囲の外を歩かせない）
+// ・仮に動かしたあとの味方：そのマスが、動ける範囲（reachKeys）の中のとき（範囲の外を歩かせない）
 function canExtendRoute(u, steps, x, y) {
   if (!canPass(x, y)) { return false; }
   if (!u.moveFrom) { return steps < ROLE_DEFS[u.role].move; }
-  const o = routeOrigin(u);
-  if (o.x === x && o.y === y) { return true; }
-  return shortestPath(o.x, o.y, x, y, ROLE_DEFS[u.role].move, []) !== null;
+  return reachKeys(u).has(cellKey(x, y));
 }
 // ドラッグで指が(cell)に来たときの、新しいルート（ファイアーエムブレム風）
 // ・通ってきたマスに戻ったら、そこまで縮める
@@ -1652,8 +1672,7 @@ function tentativeMove(u, x, y, walkRoute) {
     if (goal && walkRoute.length >= 2 && goal.x === x && goal.y === y) {
       walk = walkRoute;   // 矢印どおりに歩く（矢印は今いる場所から出ている）
     } else {
-      const route = shortestPath(u.x, u.y, x, y, G.boardW * G.boardH, []);
-      if (route) { walk = [{ x: u.x, y: u.y }].concat(route); }
+      walk = shortestRoute(u, x, y);   // 動ける範囲の中だけを通る一番短い道
     }
     if (walk) {
       anim = { id: u.id, path: walk, start: nowMs(), stepMs: TENTATIVE_MOVE_MS };
