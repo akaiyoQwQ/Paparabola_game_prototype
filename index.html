@@ -479,7 +479,7 @@ const END_BTN_SIZE = { w: 140, h: 60 };     // ターン終了ボタンの大き
 const END_BTN_GAP = 16;                     // ターン終了ボタンと、敵の欄・パラボラ置き場とのすき間（px）
 const GUIDE_POS = { y: 96 };                // チュートリアルの指示文（上端から。横は真ん中）
 const PANEL_WIDTH = 520;                // 左右の欄の幅（px）
-const CMD_MENU_OFFSET_CELLS = { x: 3.5, y: -1 };  // コマンドメニューの左下の角を、駒のマスの右上の角からどれだけずらすか（マス単位。ズームで一緒に伸び縮みする。yは下がプラス）
+const CMD_MENU_OFFSET_CELLS = { x: 1, y: -1 };  // コマンドメニューの左下の角を、駒（味方を選んだときは味方、敵を押したときはその敵）のマスの右上の角からどれだけずらすか（マス単位。ズームで一緒に伸び縮みする。yは下がプラス）
 const CMD_MENU_EDGE_MARGIN = 16;         // 画面の端からこれだけ手前で、反対側（駒の左／下）へ回り込む（画面px）
 const CMD_MENU_WIDTH = 240;              // コマンドメニューの横幅（px。UI_SCALE倍とCMD_MENU_SCALE倍をして使う）
 const CMD_MENU_SCALE = 1.3;              // コマンドメニューだけにかける大きさの倍率（文字・余白・横幅。ほかの欄は変えない）
@@ -2709,6 +2709,13 @@ function onCellClick(x, y) {
   // 技や攻撃の対象選び
   if (sel && (G.mode === "attack" || G.mode === "small" || G.mode === "big")) {
     if (!tutorialAllows("cell", x, y)) { return; }   // チュートリアルでは光っている敵以外は無視
+    // 敵を押して予測を出しているとき、その敵をもう一度押したら決定（ビームなどは押すマスと敵のマスがちがうので、予測のマスで撃つ）
+    if (currentForecast() && pendingTarget && pendingTarget.x === x && pendingTarget.y === y) {
+      const fire = { x: pending.x, y: pending.y };
+      pending = null;
+      doSkill(sel, G.mode, fire.x, fire.y);
+      return;
+    }
     if (containsCell(targetCells(), x, y)) {
       if (currentForecast() && pending.x === x && pending.y === y) {
         // 同じマスをもう一度押したら決定
@@ -2728,6 +2735,7 @@ function onCellClick(x, y) {
       }
     } else {
       pending = null;
+      preTarget = null;   // 敵を押して出したコマンドもやめて、味方のコマンドに戻す
       G.mode = "none";
     }
     return;
@@ -2741,24 +2749,21 @@ function onCellClick(x, y) {
     return;
   }
   if (isGuided()) { return; }   // チュートリアルでは選択は自動
-  // 選んでいる味方の攻撃か技が届く敵（敵拠点も）をクリック：味方の右上にコマンドを出し、その敵を相手に決めておく
-  if (sel && !sel.acted && reachableModes(sel, x, y).length > 0) {
-    G.menuOpen = true;
-    inspectCell = { x: x, y: y };   // 右の情報欄にも出す
-    // 通常攻撃が届く敵なら、そのまま通常攻撃の予測を出す（もう一度押すと攻撃。コマンドで別の技にも切り替えられる）
-    const attackCell = clickCellHitting(sel, "attack", x, y);
-    if (attackCell) {
-      G.mode = "attack";
-      pending = { unitId: sel.id, mode: "attack", x: attackCell.x, y: attackCell.y };
-      pendingTarget = null;
-      preTarget = { unitId: sel.id, ux: sel.x, uy: sel.y, x: x, y: y };   // 別の技を押したときも同じ敵を相手にする
+  // 選んでいる味方の攻撃か技が届く敵（敵拠点も）をクリック：その敵の右上にコマンドを出し、同時に予測も出す
+  // 予測は、通常攻撃が届けば通常攻撃、届かなければ届く技（小技→大技の順。reachableModes がその順で返す）
+  // 敵をもう一度押すとその攻撃。コマンドを押すと、同じ敵を相手にしたまま別の技の予測に切り替わる
+  if (sel && !sel.acted) {
+    const modes = reachableModes(sel, x, y);
+    if (modes.length > 0) {
+      const first = modes[0];
+      G.menuOpen = true;
+      inspectCell = { x: x, y: y };   // 右の情報欄にも出す
+      G.mode = first.mode;
+      pending = { unitId: sel.id, mode: first.mode, x: first.x, y: first.y };
+      pendingTarget = { x: x, y: y };   // ビームなどは押すマスと敵のマスがちがうので、敵のマスを覚えておく
+      preTarget = { unitId: sel.id, ux: sel.x, uy: sel.y, x: x, y: y };
       return;
     }
-    G.mode = "none";
-    pending = null;
-    preTarget = { unitId: sel.id, ux: sel.x, uy: sel.y, x: x, y: y };
-    inspectCell = { x: x, y: y };   // 右の情報欄にも出す
-    return;
   }
   // 敵をクリック：その敵の移動範囲と攻撃範囲を出す（同じ敵をもう一度で消す）。味方の選択はそのまま
   const clickedEnemy = enemyAt(x, y);
@@ -2815,6 +2820,14 @@ function onActionButton(kind) {
   }
   if (kind === "wait") { doWait(u); return; }
   if (kind === "cancel") { G.mode = "none"; return; }
+  // 敵を押して出したコマンド：同じ敵を相手にしたまま、押した技の予測に切り替える（今と同じ技なら何もしない。カメラも動かさない）
+  if (menuEnemyCell()) {
+    if (G.mode !== kind) {
+      G.mode = kind;
+      applyPreTarget(u, kind);
+    }
+    return;
+  }
   if (G.mode === kind) {
     G.mode = "none";
   } else {
@@ -4035,12 +4048,22 @@ function renderHud() {
 }
 
 // ----- コマンドメニュー（選んでいる味方の右上に浮かせる。位置は positionCommandMenu） -----
+// 敵を押して出したコマンドの、その敵のマス（選んでいる味方が、押したときの場所にいる間だけ有効）。なければnull
+function menuEnemyCell() {
+  const u = selectedUnit();
+  const t = preTarget;
+  if (!u || !t) { return null; }
+  if (t.unitId !== u.id || t.ux !== u.x || t.uy !== u.y) { return null; }
+  return { x: t.x, y: t.y };
+}
+// コマンドを出すか：味方を選んでいて、技を選ぶ前。敵を押して出したコマンドは、予測を出している間も出したままにする
 function isCommandMenuVisible() {
   const u = selectedUnit();
-  if (!u || !G.menuOpen || G.mode !== "none" || G.phase !== "player" || isBusy()) {
+  if (!u || !G.menuOpen || G.phase !== "player" || isBusy() || unitDrag) {
     return false;
   }
-  return true;
+  if (G.mode === "none") { return true; }
+  return menuEnemyCell() !== null && G.mode !== "parabola";
 }
 function renderCommandMenu() {
   const menu = $("cmdMenu");
@@ -4052,7 +4075,13 @@ function renderCommandMenu() {
   const def = ROLE_DEFS[u.role];
   menu.innerHTML = "";
   // 項目：通常攻撃 / 小技 / 大技 / 待機（技は説明とコスト付き）
+  // 敵を押して出したときは、その敵に届かないコマンドを押せなくして「届かない」と出す。今予測を出しているコマンドは目立たせる
+  const enemyCell = menuEnemyCell();
   function item(kind, label, cost, enabled) {
+    let reach = true;
+    if (enemyCell && kind !== "wait") {
+      reach = clickCellHitting(u, kind, enemyCell.x, enemyCell.y) !== null;
+    }
     let html = label;
     if (cost > 0) {
       html += '<span class="cost">' + cost + '</span>';
@@ -4063,7 +4092,10 @@ function renderCommandMenu() {
     if (!enabled) {
       html += '<span class="desc">ゲージが足りない（あと' + (cost - u.gauge) + '）</span>';
     }
-    const b = makeButton(html, enabled, false, function () { onActionButton(kind); });
+    if (!reach) {
+      html += '<span class="desc">届かない</span>';
+    }
+    const b = makeButton(html, enabled && reach, enemyCell !== null && G.mode === kind, function () { onActionButton(kind); });
     applyGuideToButton(b, kind);
     menu.appendChild(b);
   }
@@ -4075,7 +4107,7 @@ function renderCommandMenu() {
   positionCommandMenu();
 }
 
-// コマンドメニューを、選んでいる味方の右上に置く（毎フレーム。カメラ・ズーム・歩いている途中の駒についていく）
+// コマンドメニューを、選んでいる味方（敵を押して出したときはその敵）の右上に置く（毎フレーム。カメラ・ズーム・歩いている途中の駒についていく）
 // 右の端にはみ出すなら駒の左へ回り込み、上の端にはみ出すなら画面の上端に寄せる
 function positionCommandMenu() {
   const menu = $("cmdMenu");
@@ -4084,7 +4116,10 @@ function positionCommandMenu() {
   if (!u) { return; }
   const cam = currentCam();
   const scale = CELL_SCREEN_PX * zoom / CELL_SIZE;   // CELL_SIZE の絵の1pxが、画面で何pxか
-  const c = unitDrawCenter(u);
+  // 敵を押して出したときはその敵のマス、そうでなければ味方の駒を基準にする
+  let c = unitDrawCenter(u);
+  const enemyCell = menuEnemyCell();
+  if (enemyCell) { c = cellCenter(enemyCell.x, enemyCell.y); }
   const cellLeft = (c.cx - CELL_SIZE / 2 - cam.x) * scale;
   const cellRight = (c.cx + CELL_SIZE / 2 - cam.x) * scale;
   const cellTop = (c.cy - CELL_SIZE / 2 - cam.y) * scale;
