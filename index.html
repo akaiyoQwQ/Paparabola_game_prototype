@@ -1528,16 +1528,26 @@ function isRouteGoal(u, x, y) {
   if (u.x === x && u.y === y) { return true; }
   return containsCell(tentativeRange(u), x, y);
 }
-// 元の位置から(x,y)までの一番短いルート（元の位置を含む）。行けなければnull
+// 駒が今いる場所から(x,y)までの一番短いルート（今いる場所を含む）。行けなければnull
+// 矢印は、駒が見えている場所から出す（仮に動かしたあとは、動かした先から）
 function shortestRoute(u, x, y) {
-  const o = routeOrigin(u);
-  const path = shortestPath(o.x, o.y, x, y, ROLE_DEFS[u.role].move, []);
+  const path = shortestPath(u.x, u.y, x, y, G.boardW * G.boardH, []);
   if (!path) { return null; }
-  return [o].concat(path);
+  return [{ x: u.x, y: u.y }].concat(path);
+}
+// ドラッグの矢印を、隣の(x,y)へ1マス伸ばしてよいか
+// ・まだ動いていない味方：歩いたマスの数が移動力より少ないとき
+// ・仮に動かしたあとの味方：そのマスが、最初にいた場所から移動力の中で行けるとき（動ける範囲の外を歩かせない）
+function canExtendRoute(u, steps, x, y) {
+  if (!canPass(x, y)) { return false; }
+  if (!u.moveFrom) { return steps < ROLE_DEFS[u.role].move; }
+  const o = routeOrigin(u);
+  if (o.x === x && o.y === y) { return true; }
+  return shortestPath(o.x, o.y, x, y, ROLE_DEFS[u.role].move, []) !== null;
 }
 // ドラッグで指が(cell)に来たときの、新しいルート（ファイアーエムブレム風）
 // ・通ってきたマスに戻ったら、そこまで縮める
-// ・隣のマスに進んで、通れて、移動力の中なら、1マス伸ばす
+// ・隣のマスに進んで、通れて、移動力の中なら、1マス伸ばす（canExtendRoute）
 // ・それ以外（移動力を超えた、通れないマス、マスを飛ばした）で行けるマスなら、一番短いルートに引き直す
 // ・行けないマスなら、前のルートのまま
 function extendRoute(u, route, cell) {
@@ -1550,7 +1560,7 @@ function extendRoute(u, route, cell) {
   }
   const steps = route.length - 1;   // 今のルートで歩くマスの数
   const adjacent = Math.abs(last.x - cell.x) + Math.abs(last.y - cell.y) === 1;
-  if (adjacent && canPass(cell.x, cell.y) && steps < ROLE_DEFS[u.role].move) {
+  if (adjacent && canExtendRoute(u, steps, cell.x, cell.y)) {
     return route.concat([{ x: cell.x, y: cell.y }]);
   }
   if (inBoard(cell.x, cell.y) && isRouteGoal(u, cell.x, cell.y)) {
@@ -1594,7 +1604,7 @@ function startUnitDrag(u, px, py) {
   pendingTarget = null;
   preTarget = null;
   inspectCell = null;
-  unitDrag = { id: u.id, route: [routeOrigin(u)], px: px, py: py };
+  unitDrag = { id: u.id, route: [{ x: u.x, y: u.y }], px: px, py: py };   // ルートは駒が今いる場所から
 }
 // ドラッグ中に指が動いた：分身の位置とルートを直す
 function moveUnitDrag(cell, px, py) {
@@ -1626,7 +1636,7 @@ function cancelUnitDrag() {
 }
 
 // 仮の移動：その場所へ歩いて動く（まだ確定しない。攻撃・技・待機を選んだときに位置が決まる）
-// walk：矢印のルート（元の位置から行き先までのマスの列）。あればその通りに、なければ今いる場所からの一番短い道を歩く
+// walk：矢印のルート（今いる場所から行き先までのマスの列）。あればその通りに、なければ今いる場所からの一番短い道を歩く
 // 最初にいた場所へ戻ったときは、動いていない状態に戻す
 function tentativeMove(u, x, y, walkRoute) {
   if (!u.moveFrom) {
@@ -1640,7 +1650,7 @@ function tentativeMove(u, x, y, walkRoute) {
     let walk = null;
     const goal = routeLast(walkRoute);
     if (goal && walkRoute.length >= 2 && goal.x === x && goal.y === y) {
-      walk = walkRoute;   // 矢印どおりに歩く（もう動いたあとなら、元の位置から歩き直す）
+      walk = walkRoute;   // 矢印どおりに歩く（矢印は今いる場所から出ている）
     } else {
       const route = shortestPath(u.x, u.y, x, y, G.boardW * G.boardH, []);
       if (route) { walk = [{ x: u.x, y: u.y }].concat(route); }
