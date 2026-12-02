@@ -295,6 +295,14 @@ const SPAWN_RADIUS = 1;           // 拠点の周囲何マスに敵が湧くか
 // ----- 移動 -----
 const MOVE_STEP_MS = 120;               // 移動アニメで1マス進む時間
 const TENTATIVE_MOVE_MS = MOVE_STEP_MS; // 仮の移動で1マス進む時間（移動アニメと同じ速さ）。0にすると一瞬で動く
+// ----- 味方のドラッグ移動とルートの矢印 -----
+const UNIT_DRAG_THRESHOLD = PAN_DRAG_THRESHOLD;   // 味方を押してからこの距離（画面上のpx）より動かしたらドラッグにする（スクロールと同じ値で結ぶ）
+const UNIT_DRAG_GHOST_ALPHA = 0.7;      // ドラッグ中、指についてくる駒の分身の濃さ
+const ROUTE_ARROW_WIDTH_RATE = 0.22;    // ルートの矢印の線の太さ（マスの幅に対する割合）
+const ROUTE_ARROW_HEAD_RATE = 0.45;     // 矢じりの大きさ（マスの幅に対する割合。長さと幅の両方）
+const ROUTE_ARROW_ALPHA = 0.9;          // 矢印の濃さ
+const ROUTE_ARROW_EDGE_WIDTH = 3;       // 矢印のふちの線の太さ（px）。青いマスの上でも矢印が見えるようにする
+const ROUTE_ARROW_TIP_RATE = 0.6;       // 矢じりの長さのうち、マスの真ん中より先に出す割合（残りは真ん中より手前）
 const ATTACK_FRAME_WIDTH = 3;           // 通常攻撃が届くマス（今いる場所の上下左右）の枠線の太さ（px）
 const TARGET_MARK_PULSE_MS = 800;       // 攻撃できる敵の足元を赤く点滅させる周期
 const TARGET_MARK_MIN_ALPHA = 0.15;     // 点滅で一番薄いときの濃さ
@@ -447,6 +455,12 @@ const PANEL_RIGHT_POS = { x: 16, y: 16 };   // 右下：敵の情報・ターン
 const TRAY_POS = { y: 16 };                 // 下の段：パラボラの置き場（下端から。横はターン終了ボタンの左に寄せる）
 const STANDEE_SIZE = { w: 520, h: 420 };            // 立ち絵の枠の大きさ（横画面。px）
 const STANDEE_SIZE_PORTRAIT = { w: 516, h: 300 };   // 立ち絵の枠の大きさ（縦画面。px）
+const STANDEE_DEFEAT_MS = 700;        // 立ち絵が倒れる演出の長さ（ミリ秒）
+const STANDEE_DEFEAT_SHAKE_PX = 8;    // 倒れる演出で、最初に左右へ揺れる幅（px）
+const STANDEE_DEFEAT_SHAKE_COUNT = 3; // 左右に揺れる回数
+const STANDEE_DEFEAT_SHAKE_RATE = 0.4;   // 演出の長さのうち、揺れている時間の割合（残りの時間で沈みながら消える）
+const STANDEE_DEFEAT_SINK_PX = 60;    // 消えるまでに下へ沈む距離（px）
+const STANDEE_DEFEAT_GRAY = 1;        // 灰色にする強さ（0で色のまま、1で真っ灰色）
 const STANDEE_GAP = 12;                             // 立ち絵と、その下の欄とのすき間（px）
 // 立ち絵の画像のパス（味方は役、敵は種類ごと。空なら仮の枠を出す）。例：breaker: "img/houshu.png"
 const STANDEE_IMAGES = {
@@ -541,6 +555,8 @@ const COLORS = {
   shock: "rgba(255,255,255,",        // 衝撃の弧と輪（同上）
   standeeAlly: "rgba(60,110,170,0.55)",    // 立ち絵の仮の枠（味方）
   standeeEnemy: "rgba(170,50,50,0.55)",    // 立ち絵の仮の枠（敵）
+  routeArrow: "#bff0ff",            // 移動ルートの矢印
+  routeArrowEdge: "#14264a",        // 移動ルートの矢印のふち
   areaHeal: "rgba(110,240,140,",     // 範囲回復で光るマス（同上）
   heal: "rgba(110,240,140,",         // 回復の粒（同上）
   popupDamage: "#ff5a5a",            // ダメージ数字
@@ -750,6 +766,9 @@ let enemyQueue = [];    // 敵のターンでこれから動く敵のid
 let enemyTurnRange = null;   // 敵のターンで、今動いている敵の範囲 { move:[{x,y}], attack:[{x,y}] }（動き出す前の位置で計算。動き終わったらnull）
 let pending = null;     // 予測を出しているマス { unitId, mode, x, y }（もう一度押すと決定）
 let hoverCell = null;   // カーソルが乗っているマス（範囲回復の範囲の表示に使う）
+let pointerIsMouse = false;   // 最後に動かしたのがマウスか（カーソルを乗せたときのルートの矢印は、マウスのときだけ出す）
+let unitDrag = null;    // 味方をドラッグしている間 { id, route:[{x,y}...]（元の位置から指の下まで）, px, py（指の位置。絵の上のpx） }
+let actionStandee = null;   // 攻撃の演出中に出し続ける立ち絵 { ally: 味方の駒かnull, enemy: 敵の駒かnull }。nullならふだんどおり
 let runToken = 0;
 let rangeEnemyId = -1;        // クリックして範囲を出している敵のid（-1は出していない）
 let pendingTarget = null;     // 予測の相手のマス（届く敵を先にクリックしてコマンドを押したとき。右の立ち絵に出す敵を探すのに使う）
@@ -865,6 +884,8 @@ function resetTransient() {
   enemyAnim = null;
   enemyQueue = [];
   enemyTurnRange = null;
+  unitDrag = null;
+  actionStandee = null;
   runToken++;
   skillRunning = false;
   chargeUntil = 0;
@@ -1490,9 +1511,124 @@ function tentativeRange(u) {
   return list.filter(function (c) { return !(c.x === nowX && c.y === nowY); });
 }
 
-// 仮の移動：その場所へ、今いる場所からの一番短い道を歩いて動く（まだ確定しない。攻撃・技・待機を選んだときに位置が決まる）
+// ルートの最後のマス（ルートがなければnull）
+function routeLast(route) {
+  if (!route || route.length === 0) { return null; }
+  return route[route.length - 1];
+}
+// このターンに動き始めた場所（まだ動いていなければ今いる場所）
+function routeOrigin(u) {
+  if (u.moveFrom) { return { x: u.moveFrom.x, y: u.moveFrom.y }; }
+  return { x: u.x, y: u.y };
+}
+// 矢印の行き先にしてよいマスか（青いマス、元の位置、今いる場所）
+function isRouteGoal(u, x, y) {
+  const o = routeOrigin(u);
+  if (o.x === x && o.y === y) { return true; }
+  if (u.x === x && u.y === y) { return true; }
+  return containsCell(tentativeRange(u), x, y);
+}
+// 元の位置から(x,y)までの一番短いルート（元の位置を含む）。行けなければnull
+function shortestRoute(u, x, y) {
+  const o = routeOrigin(u);
+  const path = shortestPath(o.x, o.y, x, y, ROLE_DEFS[u.role].move, []);
+  if (!path) { return null; }
+  return [o].concat(path);
+}
+// ドラッグで指が(cell)に来たときの、新しいルート（ファイアーエムブレム風）
+// ・通ってきたマスに戻ったら、そこまで縮める
+// ・隣のマスに進んで、通れて、移動力の中なら、1マス伸ばす
+// ・それ以外（移動力を超えた、通れないマス、マスを飛ばした）で行けるマスなら、一番短いルートに引き直す
+// ・行けないマスなら、前のルートのまま
+function extendRoute(u, route, cell) {
+  const last = routeLast(route);
+  if (last.x === cell.x && last.y === cell.y) { return route; }
+  for (let i = 0; i < route.length; i++) {
+    if (route[i].x === cell.x && route[i].y === cell.y) {
+      return route.slice(0, i + 1);
+    }
+  }
+  const steps = route.length - 1;   // 今のルートで歩くマスの数
+  const adjacent = Math.abs(last.x - cell.x) + Math.abs(last.y - cell.y) === 1;
+  if (adjacent && canPass(cell.x, cell.y) && steps < ROLE_DEFS[u.role].move) {
+    return route.concat([{ x: cell.x, y: cell.y }]);
+  }
+  if (inBoard(cell.x, cell.y) && isRouteGoal(u, cell.x, cell.y)) {
+    const fresh = shortestRoute(u, cell.x, cell.y);
+    if (fresh) { return fresh; }
+  }
+  return route;
+}
+// カーソルを乗せているときのルート（PCのマウスで、選んだ味方の青いマスに乗せたときだけ）
+function hoverRoute() {
+  if (unitDrag || !pointerIsMouse || !hoverCell) { return null; }
+  if (G.phase !== "player" || G.mode !== "none" || isBusy()) { return null; }
+  const sel = selectedUnit();
+  if (!sel || sel.acted) { return null; }
+  if (!containsCell(tentativeRange(sel), hoverCell.x, hoverCell.y)) { return null; }
+  return shortestRoute(sel, hoverCell.x, hoverCell.y);
+}
+// 今出すルートの矢印（ドラッグ中ならそのルート、でなければカーソルのルート）
+function shownRoute() {
+  if (unitDrag) { return unitDrag.route; }
+  return hoverRoute();
+}
+
+// ドラッグで動かせる味方か（味方のターンで、まだ行動していなくて、演出中でない）
+// チュートリアルでは、案内している味方だけ
+function canDragUnit(u) {
+  if (!u || u.acted || G.phase !== "player" || isBusy()) { return false; }
+  if (G.mode === "parabola") { return false; }
+  if (isGuided()) {
+    const t = tutorialUnit();
+    return t !== null && t.id === u.id;
+  }
+  return true;
+}
+// ドラッグを始める：その味方を選んで青いマスを出し、コマンドは隠す
+function startUnitDrag(u, px, py) {
+  G.selectedId = u.id;
+  G.mode = "none";
+  G.menuOpen = false;
+  pending = null;
+  pendingTarget = null;
+  preTarget = null;
+  inspectCell = null;
+  unitDrag = { id: u.id, route: [routeOrigin(u)], px: px, py: py };
+}
+// ドラッグ中に指が動いた：分身の位置とルートを直す
+function moveUnitDrag(cell, px, py) {
+  const u = unitById(unitDrag.id);
+  if (!u) { unitDrag = null; return; }
+  unitDrag.px = px;
+  unitDrag.py = py;
+  unitDrag.route = extendRoute(u, unitDrag.route, cell);
+}
+// 指を離した：青いマスなら矢印どおりに歩いて動く。それ以外なら元の場所のまま（選んだまま、コマンドを出す）
+function finishUnitDrag(cell) {
+  const u = unitById(unitDrag.id);
+  const route = unitDrag.route;
+  unitDrag = null;
+  if (!u) { return; }
+  const goal = routeLast(route);
+  const onGoal = inBoard(cell.x, cell.y) && goal.x === cell.x && goal.y === cell.y;
+  if (onGoal && containsCell(tentativeRange(u), goal.x, goal.y) && tutorialAllows("move", goal.x, goal.y)) {
+    tentativeMove(u, goal.x, goal.y, route);
+    if (isGuided()) { tutorialAfterMove(u); }
+    return;
+  }
+  G.menuOpen = !isGuided();   // 動かなかったときは、タップで選んだときと同じくコマンドを出す（チュートリアルは手順のまま）
+}
+// ドラッグをやめる（右クリック・Esc・指が取られたとき）。駒は動かさない
+function cancelUnitDrag() {
+  unitDrag = null;
+  G.menuOpen = !isGuided();
+}
+
+// 仮の移動：その場所へ歩いて動く（まだ確定しない。攻撃・技・待機を選んだときに位置が決まる）
+// walk：矢印のルート（元の位置から行き先までのマスの列）。あればその通りに、なければ今いる場所からの一番短い道を歩く
 // 最初にいた場所へ戻ったときは、動いていない状態に戻す
-function tentativeMove(u, x, y) {
+function tentativeMove(u, x, y, walkRoute) {
   if (!u.moveFrom) {
     u.moveFrom = { x: u.x, y: u.y };
   }
@@ -1502,8 +1638,13 @@ function tentativeMove(u, x, y) {
   // 歩く絵を出す（TENTATIVE_MOVE_MS が0なら一瞬）。歩いている間は操作を受け付けず、歩き終わったらコマンドを出す
   if (TENTATIVE_MOVE_MS > 0) {
     let walk = null;
-    const route = shortestPath(u.x, u.y, x, y, G.boardW * G.boardH, []);
-    if (route) { walk = [{ x: u.x, y: u.y }].concat(route); }
+    const goal = routeLast(walkRoute);
+    if (goal && walkRoute.length >= 2 && goal.x === x && goal.y === y) {
+      walk = walkRoute;   // 矢印どおりに歩く（もう動いたあとなら、元の位置から歩き直す）
+    } else {
+      const route = shortestPath(u.x, u.y, x, y, G.boardW * G.boardH, []);
+      if (route) { walk = [{ x: u.x, y: u.y }].concat(route); }
+    }
     if (walk) {
       anim = { id: u.id, path: walk, start: nowMs(), stepMs: TENTATIVE_MOVE_MS };
       later((walk.length - 1) * TENTATIVE_MOVE_MS, function () {});   // 歩き終わったら画面を更新する
@@ -1853,6 +1994,15 @@ function doSkill(u, mode, x, y) {
   const hits = skillHits(u, mode, x, y);
   // 押し出しで位置が変わる前に、当たる相手を先に確定しておく
   const refs = hits.map(function (h) { return skillRefAt(h); });
+  // 演出の間に出す立ち絵：攻撃した味方と、狙った敵（押したマスの敵。いなければ当たる敵の1体目）
+  let standeeEnemy = enemyAt(x, y);
+  if (!standeeEnemy) {
+    for (const r of refs) {
+      if (r && r.type && !standeeEnemy) { standeeEnemy = r; }
+    }
+  }
+  actionStandee = { ally: u, enemy: standeeEnemy };
+  const standeeToken = actionStandee;
   u.gauge -= skillCost(mode);
   let costText = "";
   if (skillCost(mode) > 0) {
@@ -1887,6 +2037,10 @@ function doSkill(u, mode, x, y) {
       });
       // 演出が終わったら止めていた操作を戻して、パネルを更新する
       later(timing.totalMs, function () { skillRunning = false; });
+      // 立ち絵は、演出が終わるか、倒れる演出が流れきるまで出しておく（その間に次の攻撃が始まっていたら触らない）
+      later(Math.max(timing.totalMs, timing.impactMs + STANDEE_DEFEAT_MS), function () {
+        if (actionStandee === standeeToken) { actionStandee = null; }
+      });
     });
   });
 }
@@ -2319,6 +2473,12 @@ function runNextEnemy() {
     const moveCells = enemyMoveRange(e);
     enemyTurnRange = { move: moveCells, attack: enemyAttackRing(e, moveCells) };
     const plan = planEnemy(e);   // ここで敵の位置が行き先に決まる
+    // 殴る相手がいれば、歩き出してから殴り終わるまで、その敵と殴られる味方の立ち絵を出す（パラボラや拠点なら敵だけ）
+    if (plan.victim) {
+      let victimUnit = null;
+      if (plan.victim.role) { victimUnit = plan.victim; }
+      actionStandee = { ally: victimUnit, enemy: e };
+    }
     // 歩くルートと殴る相手が窓の外なら、カメラを寄せて、寄せ終わってから歩き出す
     const watch = plan.path.slice();
     if (plan.victim) { watch.push({ x: plan.victim.x, y: plan.victim.y }); }
@@ -2332,6 +2492,7 @@ function runNextEnemy() {
     later(camWait + walkMs, function () {
       enemyAnim = null;
       if (!plan.victim || plan.victim.hp <= 0) {
+        actionStandee = null;
         enemyTurnRange = null;   // 殴る相手がいなければ、歩き終わったところで範囲を消す
         later(ENEMY_TURN_GAP_MS, runNextEnemy);
         return;
@@ -2345,7 +2506,15 @@ function runNextEnemy() {
         cleanup();
         enemyTurnRange = null;   // 殴り終わったら範囲を消す
         if (G.phase !== "enemy") { return; }   // 負けたらここで止まる
-        later(ENEMY_ATTACK_PAUSE_MS, runNextEnemy);
+        // 味方が倒れたときは、立ち絵の倒れる演出が流れきるまで待ってから次の敵へ
+        let pause = ENEMY_ATTACK_PAUSE_MS;
+        if (actionStandee && actionStandee.ally && actionStandee.ally.hp <= 0) {
+          pause = Math.max(ENEMY_ATTACK_PAUSE_MS, STANDEE_DEFEAT_MS);
+        }
+        later(pause, function () {
+          actionStandee = null;
+          runNextEnemy();
+        });
       });
     });
     return;
@@ -2563,7 +2732,7 @@ function onCellClick(x, y) {
   // 仮の移動（クリック）。青いマスなら、行動するまで何度でも動き直せる
   if (sel && !sel.acted && containsCell(tentativeRange(sel), x, y)) {
     if (tutorialAllows("move", x, y)) {
-      tentativeMove(sel, x, y);
+      tentativeMove(sel, x, y, hoverRoute());   // カーソルで矢印を出していれば、その通りに歩く（出していなければnullで一番短い道）
       if (isGuided()) { tutorialAfterMove(sel); }
     }
     return;
@@ -2671,6 +2840,11 @@ function applyPreTarget(u, kind) {
 
 // 画面に見えているものから順に取り消す（予測 → 見えている敵の範囲 → 技の選択 → 味方の選択）
 function cancelInput() {
+  // ドラッグ中なら、ドラッグだけやめる（駒は元の場所のまま）
+  if (unitDrag) {
+    cancelUnitDrag();
+    return;
+  }
   if (isGuided()) {
     // チュートリアルでは取り消さない（手順は戻さない）
     return;
@@ -3162,12 +3336,12 @@ function centerCamOnFirstAlly(smooth) {
   }
 }
 
-// パラボラをドラッグしていて、ポインタが窓のふちに来たら、その向きに自動でスクロールする
+// パラボラか味方をドラッグしていて、ポインタが窓のふちに来たら、その向きに自動でスクロールする
 function edgeScroll() {
   const now = realMs();
   const dt = Math.min(now - lastFrameMs, MS_PER_SECOND);   // 前のフレームからの時間（間があいたときに飛びすぎないよう上限をつける）
   lastFrameMs = now;
-  if (!(trayDrag && trayDrag.moved) || !boardScrolls()) { return; }
+  if (!((trayDrag && trayDrag.moved) || unitDrag) || !boardScrolls()) { return; }
   const r = canvas.getBoundingClientRect();
   const zone = EDGE_SCROLL_ZONE * screenScale;   // 画面の倍率をかけて、ウィンドウ上のpxにする
   const px = lastPointer.x - r.left;
@@ -3184,6 +3358,11 @@ function edgeScroll() {
   // 盤面が動いた分、ポインタの下のマスが変わるので、パラボラの置き先を決め直す
   if (trayDrag) {
     trayDragCell = cellFromClient(lastPointer.x, lastPointer.y);
+  }
+  // 味方のドラッグ中は、指の下のマスが変わった分、ルートと分身の位置を直す
+  if (unitDrag) {
+    const w = clientToWorld(lastPointer.x, lastPointer.y);
+    moveUnitDrag(clientToCellRaw(lastPointer.x, lastPointer.y), w.x, w.y);
   }
 }
 
@@ -3319,13 +3498,16 @@ function draw() {
     fillCells(tentativeRange(sel).concat([{ x: sel.x, y: sel.y }]), COLORS.move);
     // 今いる場所から攻撃できる敵の足元を赤く点滅させ、通常攻撃が届く上下左右を赤い枠で囲む（ぬらないので青マスの邪魔をしない）
     // 枠は歩いている駒の位置に合わせてずらし（なめらかについていく）、足元の点滅は着いてから出す
+    // ドラッグ中は出さない（運んでいる先の矢印を見やすくする）
     const walking = anim && anim.id === sel.id;
-    if (!walking) {
-      drawTargetMarks(sel);
+    if (!unitDrag) {
+      if (!walking) {
+        drawTargetMarks(sel);
+      }
+      const drawn = unitDrawCenter(sel);
+      const goal = cellCenter(sel.x, sel.y);
+      drawAttackFrames(adjacentCells(sel), drawn.cx - goal.cx, drawn.cy - goal.cy);
     }
-    const drawn = unitDrawCenter(sel);
-    const goal = cellCenter(sel.x, sel.y);
-    drawAttackFrames(adjacentCells(sel), drawn.cx - goal.cx, drawn.cy - goal.cy);
   }
   // クリックしたパラボラの補給の範囲を水色でぬる
   if (G.mode === "none" && !sel && inspectCell && parabolaAt(inspectCell.x, inspectCell.y)) {
@@ -3425,6 +3607,10 @@ function draw() {
       ctx.stroke();
     }
   }
+  // ドラッグ中の駒の分身（指についてくる）
+  drawDragGhost();
+  // 移動ルートの矢印（駒や分身にかくれないよう、その上に描く）
+  drawRouteArrow(shownRoute());
   // チュートリアルの案内のマス（点滅する枠）
   drawGuideCell();
   // 戦闘予測（頭上のHPバー）
@@ -3446,6 +3632,80 @@ function draw() {
     ctx.lineTo(G.boardW * CELL_SIZE, i * CELL_SIZE);
     ctx.stroke();
   }
+  ctx.restore();
+}
+
+// 移動ルートの矢印：マスの真ん中をつないだ線（曲がり角は角ばらせる）と、行き先のマスの矢じり
+// 先にふちの色で太めに描き、上から矢印の色で描いて、青いマスの上でも見えるようにする
+function drawRouteArrow(route) {
+  if (!route || route.length < 2) { return; }
+  const width = CELL_SIZE * ROUTE_ARROW_WIDTH_RATE;
+  const head = CELL_SIZE * ROUTE_ARROW_HEAD_RATE;
+  const last = cellCenter(route[route.length - 1].x, route[route.length - 1].y);
+  const prev = cellCenter(route[route.length - 2].x, route[route.length - 2].y);
+  // 最後の向き（上下左右のどれか。長さ1にする）
+  const dist = Math.hypot(last.cx - prev.cx, last.cy - prev.cy);
+  const dirX = (last.cx - prev.cx) / dist;
+  const dirY = (last.cy - prev.cy) / dist;
+  // 矢じりの先と根元（先はマスの真ん中より ROUTE_ARROW_TIP_RATE だけ前に出す）
+  const tipX = last.cx + dirX * head * ROUTE_ARROW_TIP_RATE;
+  const tipY = last.cy + dirY * head * ROUTE_ARROW_TIP_RATE;
+  const baseX = tipX - dirX * head;
+  const baseY = tipY - dirY * head;
+  // 線は矢じりの根元まで
+  function tracePath() {
+    ctx.beginPath();
+    const first = cellCenter(route[0].x, route[0].y);
+    ctx.moveTo(first.cx, first.cy);
+    for (let i = 1; i < route.length - 1; i++) {
+      const c = cellCenter(route[i].x, route[i].y);
+      ctx.lineTo(c.cx, c.cy);
+    }
+    ctx.lineTo(baseX, baseY);
+  }
+  function traceHead() {
+    ctx.beginPath();
+    ctx.moveTo(tipX, tipY);
+    ctx.lineTo(baseX - dirY * head / 2, baseY + dirX * head / 2);   // 根元の片側（向きに直角）
+    ctx.lineTo(baseX + dirY * head / 2, baseY - dirX * head / 2);   // 根元の反対側
+    ctx.closePath();
+  }
+  ctx.save();
+  ctx.globalAlpha = ROUTE_ARROW_ALPHA;
+  ctx.lineJoin = "miter";
+  ctx.lineCap = "butt";
+  // ふち
+  ctx.strokeStyle = COLORS.routeArrowEdge;
+  ctx.lineWidth = width + ROUTE_ARROW_EDGE_WIDTH * 2;
+  tracePath();
+  ctx.stroke();
+  ctx.lineWidth = ROUTE_ARROW_EDGE_WIDTH * 2;
+  traceHead();
+  ctx.stroke();
+  // 中身
+  ctx.strokeStyle = COLORS.routeArrow;
+  ctx.lineWidth = width;
+  tracePath();
+  ctx.stroke();
+  ctx.fillStyle = COLORS.routeArrow;
+  traceHead();
+  ctx.fill();
+  ctx.restore();
+}
+
+// ドラッグ中、指についてくる駒の分身（色と文字は本物と同じ、半透明）
+function drawDragGhost() {
+  if (!unitDrag) { return; }
+  const u = unitById(unitDrag.id);
+  if (!u) { return; }
+  const def = ROLE_DEFS[u.role];
+  ctx.save();
+  ctx.globalAlpha = UNIT_DRAG_GHOST_ALPHA;
+  ctx.fillStyle = def.color;
+  ctx.beginPath();
+  ctx.arc(unitDrag.px, unitDrag.py, CELL_SIZE * UNIT_RADIUS_RATE, 0, Math.PI * 2);
+  ctx.fill();
+  drawLabelAt(unitDrag.px, unitDrag.py, def.label);
   ctx.restore();
 }
 
@@ -3878,6 +4138,20 @@ function enemyInfoRef() {
 // ----- 立ち絵 -----
 // 左：選んでいる味方。右：右の欄に出ている敵（予測中はその相手の敵）。拠点とパラボラは出さない
 function renderStandees() {
+  // 攻撃の演出中は、攻撃した側とされた側の立ち絵を出し続ける（HPが0になったら倒れる演出）
+  if (actionStandee) {
+    let a = null;
+    if (actionStandee.ally) {
+      a = { key: actionStandee.ally.role, name: ROLE_DEFS[actionStandee.ally.role].name, dead: actionStandee.ally.hp <= 0 };
+    }
+    let en = null;
+    if (actionStandee.enemy) {
+      en = { key: actionStandee.enemy.type, name: nameOf(actionStandee.enemy), dead: actionStandee.enemy.hp <= 0 };
+    }
+    showStandee($("standeeAlly"), a, COLORS.standeeAlly);
+    showStandee($("standeeEnemy"), en, COLORS.standeeEnemy);
+    return;
+  }
   const u = selectedUnit();
   let ally = null;
   if (u) {
@@ -3906,11 +4180,18 @@ function renderStandees() {
 // 立ち絵の枠に出す（who が null なら隠す。前と同じ相手なら作り直さない）
 function showStandee(box, who, color) {
   if (!who) {
+    stopStandeeDefeat(box);
     box.style.display = "none";
     box.dataset.key = "";
     return;
   }
   box.style.display = "flex";
+  // 倒れたら倒れる演出を1回だけ流す。倒れていない相手に変わったら、演出を消して元に戻す
+  if (who.dead) {
+    playStandeeDefeat(box);
+  } else {
+    stopStandeeDefeat(box);
+  }
   if (box.dataset.key === who.key) { return; }
   box.dataset.key = who.key;
   const src = STANDEE_IMAGES[who.key];
@@ -3923,6 +4204,30 @@ function showStandee(box, who, color) {
   box.className = "standee placeholder";
   box.style.background = color;
   box.innerHTML = '<div class="sName">' + who.name + '</div><div class="sNote">立ち絵（仮）</div>';
+}
+// 立ち絵が倒れる演出：左右に揺れながら灰色になり、そのあと下へ沈みながら消える（消えたまま止まる）
+function playStandeeDefeat(box) {
+  if (box.dataset.defeated === "1") { return; }
+  box.dataset.defeated = "1";
+  if (!box.animate) { return; }   // 演出が使えない環境では、何もしない
+  const gray = "grayscale(" + STANDEE_DEFEAT_GRAY + ")";
+  const frames = [{ offset: 0, transform: "translate(0px, 0px)", filter: "grayscale(0)", opacity: 1 }];
+  const swings = STANDEE_DEFEAT_SHAKE_COUNT * 2;   // 右と左で1回
+  for (let i = 1; i <= swings; i++) {
+    let x = STANDEE_DEFEAT_SHAKE_PX;
+    if (i % 2 === 0) { x = -STANDEE_DEFEAT_SHAKE_PX; }
+    frames.push({ offset: STANDEE_DEFEAT_SHAKE_RATE * i / (swings + 1), transform: "translate(" + x + "px, 0px)" });
+  }
+  frames.push({ offset: STANDEE_DEFEAT_SHAKE_RATE, transform: "translate(0px, 0px)", filter: gray, opacity: 1 });
+  frames.push({ offset: 1, transform: "translate(0px, " + STANDEE_DEFEAT_SINK_PX + "px)", filter: gray, opacity: 0 });
+  box.animate(frames, { duration: STANDEE_DEFEAT_MS, easing: "ease-in", fill: "forwards" });
+}
+// 倒れる演出を消して、元の見た目に戻す
+function stopStandeeDefeat(box) {
+  if (box.dataset.defeated !== "1") { return; }
+  box.dataset.defeated = "";
+  if (!box.getAnimations) { return; }
+  for (const a of box.getAnimations()) { a.cancel(); }
 }
 function renderEnemyInfo() {
   const box = $("infoEnemy");
@@ -4075,6 +4380,12 @@ function cellFromClient(cx, cy) {
 }
 
 // 画面上の位置（clientX/Y）を、カメラの位置も足して盤面のマスにする（盤面の外のこともある）
+// 画面上の位置を、絵の上の位置（CELL_SIZE の単位のpx）に直す
+function clientToWorld(cx, cy) {
+  const r = canvas.getBoundingClientRect();
+  const cam = currentCam();
+  return { x: (cx - r.left) / r.width * viewPxW() + cam.x, y: (cy - r.top) / r.height * viewPxH() + cam.y };
+}
 function clientToCellRaw(cx, cy) {
   const r = canvas.getBoundingClientRect();
   const cam = currentCam();
@@ -4597,6 +4908,7 @@ function init() {
       if (touches.size === 2) {
         capturePointer(ev);
         pan = null;
+        if (unitDrag) { cancelUnitDrag(); }
         pinch = { dist: touchPair().dist, zoom: zoom };
         refreshUI();
         return;
@@ -4604,21 +4916,26 @@ function init() {
     }
     if (pinch) { return; }
     lastPointer = { x: ev.clientX, y: ev.clientY, inside: true };
+    pointerIsMouse = ev.pointerType === "mouse";
     capturePointer(ev);
     // 押したまま少し動かしたらスクロール、動かさずに離したらクリック（味方の移動はクリックだけ）
     // 味方・敵・拠点・パラボラの上から始めたときはスクロールしない（noPan）。拠点とパラボラは押した瞬間に情報を出す
     const now = currentCam();
     const c = cellFromEvent(ev);
     let noPan = false;
+    let dragUnitId = -1;   // ドラッグで動かせる味方の上を押したら、そのid（動かしたらドラッグ移動になる）
     if (inBoard(c.x, c.y)) {
       if (unitAt(c.x, c.y) || enemyAt(c.x, c.y)) {
         noPan = true;
+        if (canDragUnit(unitAt(c.x, c.y))) {
+          dragUnitId = unitAt(c.x, c.y).id;
+        }
       } else if (isBaseAt(c.x, c.y) || parabolaAt(c.x, c.y) || (G.hasPlayerBase && isPlayerBaseAt(c.x, c.y))) {
         noPan = true;
         inspectCell = { x: c.x, y: c.y };
       }
     }
-    pan = { startX: ev.clientX, startY: ev.clientY, camX: now.x, camY: now.y, active: false, dragged: false, noPan: noPan };
+    pan = { startX: ev.clientX, startY: ev.clientY, camX: now.x, camY: now.y, active: false, dragged: false, noPan: noPan, unitId: dragUnitId };
     refreshUI();
   });
   canvas.addEventListener("pointermove", function (ev) {
@@ -4635,6 +4952,23 @@ function init() {
       return;
     }
     lastPointer = { x: ev.clientX, y: ev.clientY, inside: true };
+    pointerIsMouse = ev.pointerType === "mouse";
+    // 味方を押したまま動かしたら、ドラッグで運ぶ（分身が指についてきて、通ったマスの順にルートの矢印を出す）
+    if (pan && pan.unitId >= 0) {
+      const w = clientToWorld(ev.clientX, ev.clientY);
+      if (!unitDrag && Math.hypot(ev.clientX - pan.startX, ev.clientY - pan.startY) > UNIT_DRAG_THRESHOLD) {
+        const du = unitById(pan.unitId);
+        if (du && canDragUnit(du)) {
+          startUnitDrag(du, w.x, w.y);
+          refreshUI();
+        }
+        pan.dragged = true;   // 離してもクリックにしない
+      }
+      if (unitDrag) {
+        moveUnitDrag(cellFromEvent(ev), w.x, w.y);
+        return;
+      }
+    }
     // 何もない所（か盤面の外）を押したまま動かしたら、盤面をスクロールする（盤面の外もCAMERA_OVERSCROLL_RATEの分まで映す）
     if (pan) {
       const dx = ev.clientX - pan.startX;
@@ -4684,6 +5018,13 @@ function init() {
     }
     // スクロールしていたときと、駒や拠点の上からドラッグしたとき（スクロールしない）は、クリックとして扱わない
     // （駒の上から引きずって、離した先の別のマスをクリックしたことにしないため）
+    // 味方をドラッグしていたら、離したマスで動かすか決める
+    if (unitDrag) {
+      pan = null;
+      finishUnitDrag(cellFromEvent(ev));
+      refreshUI();
+      return;
+    }
     const wasDragging = pan && pan.dragged;
     pan = null;
     if (wasDragging) {
@@ -4700,6 +5041,7 @@ function init() {
     touches.delete(ev.pointerId);
     if (touches.size === 0) { pinch = null; }
     pan = null;
+    if (unitDrag) { cancelUnitDrag(); }
     refreshUI();
   });
   canvas.addEventListener("contextmenu", function (ev) {
