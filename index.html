@@ -1522,13 +1522,6 @@ function routeOrigin(u) {
   if (u.moveFrom) { return { x: u.moveFrom.x, y: u.moveFrom.y }; }
   return { x: u.x, y: u.y };
 }
-// 矢印の行き先にしてよいマスか（青いマス、元の位置、今いる場所）
-function isRouteGoal(u, x, y) {
-  const o = routeOrigin(u);
-  if (o.x === x && o.y === y) { return true; }
-  if (u.x === x && u.y === y) { return true; }
-  return containsCell(tentativeRange(u), x, y);
-}
 // このターンに通ってよいマス（最初にいた場所から、移動力の中で歩いて行けるマス。最初の場所も入る）のキーの集まり
 // 矢印も歩く道も、この中だけを通す（動ける範囲の外は歩けない）
 function reachKeys(u) {
@@ -1556,38 +1549,6 @@ function shortestRoute(u, x, y) {
   const path = shortestPath(u.x, u.y, x, y, G.boardW * G.boardH, [], reachKeys(u));
   if (!path) { return null; }
   return [{ x: u.x, y: u.y }].concat(path);
-}
-// ドラッグの矢印を、隣の(x,y)へ1マス伸ばしてよいか
-// ・まだ動いていない味方：歩いたマスの数が移動力より少ないとき
-// ・仮に動かしたあとの味方：そのマスが、動ける範囲（reachKeys）の中のとき（範囲の外を歩かせない）
-function canExtendRoute(u, steps, x, y) {
-  if (!canPass(x, y)) { return false; }
-  if (!u.moveFrom) { return steps < ROLE_DEFS[u.role].move; }
-  return reachKeys(u).has(cellKey(x, y));
-}
-// ドラッグで指が(cell)に来たときの、新しいルート（ファイアーエムブレム風）
-// ・通ってきたマスに戻ったら、そこまで縮める
-// ・隣のマスに進んで、通れて、移動力の中なら、1マス伸ばす（canExtendRoute）
-// ・それ以外（移動力を超えた、通れないマス、マスを飛ばした）で行けるマスなら、一番短いルートに引き直す
-// ・行けないマスなら、前のルートのまま
-function extendRoute(u, route, cell) {
-  const last = routeLast(route);
-  if (last.x === cell.x && last.y === cell.y) { return route; }
-  for (let i = 0; i < route.length; i++) {
-    if (route[i].x === cell.x && route[i].y === cell.y) {
-      return route.slice(0, i + 1);
-    }
-  }
-  const steps = route.length - 1;   // 今のルートで歩くマスの数
-  const adjacent = Math.abs(last.x - cell.x) + Math.abs(last.y - cell.y) === 1;
-  if (adjacent && canExtendRoute(u, steps, cell.x, cell.y)) {
-    return route.concat([{ x: cell.x, y: cell.y }]);
-  }
-  if (inBoard(cell.x, cell.y) && isRouteGoal(u, cell.x, cell.y)) {
-    const fresh = shortestRoute(u, cell.x, cell.y);
-    if (fresh) { return fresh; }
-  }
-  return route;
 }
 // カーソルを乗せているときのルート（PCのマウスで、選んだ味方の青いマスに乗せたときだけ）
 function hoverRoute() {
@@ -1627,12 +1588,19 @@ function startUnitDrag(u, px, py) {
   unitDrag = { id: u.id, route: [{ x: u.x, y: u.y }], px: px, py: py };   // ルートは駒が今いる場所から
 }
 // ドラッグ中に指が動いた：分身の位置とルートを直す
+// ルートは、駒が今いる場所から指の下のマスまでの一番短い道（動ける範囲の中だけを通る）
+// 指が青いマスの外にあるときは、今いる場所だけのルートにして矢印を消す（そこで離しても動かない）
 function moveUnitDrag(cell, px, py) {
   const u = unitById(unitDrag.id);
   if (!u) { unitDrag = null; return; }
   unitDrag.px = px;
   unitDrag.py = py;
-  unitDrag.route = extendRoute(u, unitDrag.route, cell);
+  let route = null;
+  if (inBoard(cell.x, cell.y) && containsCell(tentativeRange(u), cell.x, cell.y)) {
+    route = shortestRoute(u, cell.x, cell.y);
+  }
+  if (!route) { route = [{ x: u.x, y: u.y }]; }
+  unitDrag.route = route;
 }
 // 指を離した：青いマスなら矢印どおりに歩いて動く。それ以外なら元の場所のまま（選んだまま、コマンドを出す）
 function finishUnitDrag(cell) {
@@ -4982,7 +4950,7 @@ function init() {
     }
     lastPointer = { x: ev.clientX, y: ev.clientY, inside: true };
     pointerIsMouse = ev.pointerType === "mouse";
-    // 味方を押したまま動かしたら、ドラッグで運ぶ（分身が指についてきて、通ったマスの順にルートの矢印を出す）
+    // 味方を押したまま動かしたら、ドラッグで運ぶ（分身が指についてきて、指の下のマスまでの一番短いルートの矢印を出す）
     if (pan && pan.unitId >= 0) {
       const w = clientToWorld(ev.clientX, ev.clientY);
       if (!unitDrag && Math.hypot(ev.clientX - pan.startX, ev.clientY - pan.startY) > UNIT_DRAG_THRESHOLD) {
