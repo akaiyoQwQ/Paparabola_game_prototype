@@ -298,10 +298,10 @@ const TENTATIVE_MOVE_MS = MOVE_STEP_MS; // 仮の移動で1マス進む時間（
 // ----- 味方のドラッグ移動とルートの矢印 -----
 const UNIT_DRAG_THRESHOLD = PAN_DRAG_THRESHOLD;   // 味方を押してからこの距離（画面上のpx）より動かしたらドラッグにする（スクロールと同じ値で結ぶ）
 const UNIT_DRAG_GHOST_ALPHA = 0.7;      // ドラッグ中、指についてくる駒の分身の濃さ
-const ROUTE_ARROW_WIDTH_RATE = 0.22;    // ルートの矢印の線の太さ（マスの幅に対する割合）
-const ROUTE_ARROW_HEAD_RATE = 0.45;     // 矢じりの大きさ（マスの幅に対する割合。長さと幅の両方）
-const ROUTE_ARROW_ALPHA = 0.9;          // 矢印の濃さ
-const ROUTE_ARROW_EDGE_WIDTH = 3;       // 矢印のふちの線の太さ（px）。青いマスの上でも矢印が見えるようにする
+const ROUTE_ARROW_WIDTH_RATE = 0.10;    // ルートの矢印の線の太さ（マスの幅に対する割合）
+const ROUTE_ARROW_HEAD_RATE = 0.28;     // 矢じりの大きさ（マスの幅に対する割合。長さと幅の両方）
+const ROUTE_ARROW_ALPHA = 0.75;          // 矢印の濃さ
+const ROUTE_ARROW_EDGE_WIDTH = 1;       // 矢印のふちの線の太さ（px）。青いマスの上でも矢印が見えるようにする
 const ROUTE_ARROW_TIP_RATE = 0.6;       // 矢じりの長さのうち、マスの真ん中より先に出す割合（残りは真ん中より手前）
 const ATTACK_FRAME_WIDTH = 3;           // 通常攻撃が届くマス（今いる場所の上下左右）の枠線の太さ（px）
 const TARGET_MARK_PULSE_MS = 800;       // 攻撃できる敵の足元を赤く点滅させる周期
