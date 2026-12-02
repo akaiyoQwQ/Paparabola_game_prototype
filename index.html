@@ -302,6 +302,11 @@ const ROUTE_ARROW_WIDTH_RATE = 0.10;    // ルートの矢印の線の太さ（�
 const ROUTE_ARROW_HEAD_RATE = 0.28;     // 矢じりの大きさ（マスの幅に対する割合。長さと幅の両方）
 const ROUTE_ARROW_ALPHA = 0.75;          // 矢印の濃さ
 const ROUTE_ARROW_EDGE_WIDTH = 1;       // 矢印のふちの線の太さ（px）。青いマスの上でも矢印が見えるようにする
+const MOVE_GOAL_FILL_ALPHA = 0.45;      // 移動先のマスを明るく塗る濃さ
+const MOVE_GOAL_FRAME_WIDTH = 3;        // 移動先のマスの光る枠の太さ（px）
+const MOVE_GOAL_GLOW_BLUR = 12;         // 枠の光のにじみの広さ（px）
+const MOVE_GOAL_BLINK_MS = 900;         // 明るくなって暗くなるまでの1周（ミリ秒）
+const MOVE_GOAL_BLINK_MIN = 0.6;        // 明滅で一番暗いときの明るさ（一番明るいときを1とした割合）
 const ROUTE_ARROW_TIP_RATE = 0.6;       // 矢じりの長さのうち、マスの真ん中より先に出す割合（残りは真ん中より手前）
 const ATTACK_FRAME_WIDTH = 3;           // 通常攻撃が届くマス（今いる場所の上下左右）の枠線の太さ（px）
 const TARGET_MARK_PULSE_MS = 800;       // 攻撃できる敵の足元を赤く点滅させる周期
@@ -557,6 +562,7 @@ const COLORS = {
   standeeEnemy: "rgba(170,50,50,0.55)",    // 立ち絵の仮の枠（敵）
   routeArrow: "#bff0ff",            // 移動ルートの矢印
   routeArrowEdge: "#14264a",        // 移動ルートの矢印のふち
+  moveGoal: "#8fe6ff",              // 移動先のマスの明るい塗りと光る枠
   areaHeal: "rgba(110,240,140,",     // 範囲回復で光るマス（同上）
   heal: "rgba(110,240,140,",         // 回復の粒（同上）
   popupDamage: "#ff5a5a",            // ダメージ数字
@@ -3515,6 +3521,7 @@ function draw() {
     drawEnemyRangeFrame(enemyForRange());
   }
   drawSupplyPulses();   // 補給の輪（駒や拠点より下に描く）
+  drawMoveGoal(shownRoute());   // 移動先のマスの光（駒より下に描く）
   // 拠点
   const inset = CELL_SIZE * BASE_INSET_RATE;
   ctx.fillStyle = COLORS.base;
@@ -3629,6 +3636,29 @@ function draw() {
     ctx.lineTo(G.boardW * CELL_SIZE, i * CELL_SIZE);
     ctx.stroke();
   }
+  ctx.restore();
+}
+
+// 移動先のマス（矢印の先）を明るく塗って、にじむ光の枠で囲む。ゆっくり明滅させて、選んでいるマスを分かりやすくする
+function drawMoveGoal(route) {
+  if (!route || route.length < 2) { return; }
+  const goal = route[route.length - 1];
+  // 明滅：MOVE_GOAL_BLINK_MIN から 1 の間を、MOVE_GOAL_BLINK_MS で1往復する
+  const wave = (Math.sin(nowMs() / MOVE_GOAL_BLINK_MS * Math.PI * 2) + 1) / 2;
+  const bright = MOVE_GOAL_BLINK_MIN + (1 - MOVE_GOAL_BLINK_MIN) * wave;
+  const x = goal.x * CELL_SIZE;
+  const y = goal.y * CELL_SIZE;
+  const half = MOVE_GOAL_FRAME_WIDTH / 2;
+  ctx.save();
+  ctx.globalAlpha = MOVE_GOAL_FILL_ALPHA * bright;
+  ctx.fillStyle = COLORS.moveGoal;
+  ctx.fillRect(x, y, CELL_SIZE, CELL_SIZE);
+  ctx.globalAlpha = bright;
+  ctx.strokeStyle = COLORS.moveGoal;
+  ctx.lineWidth = MOVE_GOAL_FRAME_WIDTH;
+  ctx.shadowColor = COLORS.moveGoal;
+  ctx.shadowBlur = MOVE_GOAL_GLOW_BLUR;
+  ctx.strokeRect(x + half, y + half, CELL_SIZE - MOVE_GOAL_FRAME_WIDTH, CELL_SIZE - MOVE_GOAL_FRAME_WIDTH);
   ctx.restore();
 }
 
