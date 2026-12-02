@@ -379,6 +379,8 @@ const LUNGE_MS = 180;               // 通常攻撃などの踏み込みの時�
 const LUNGE_DIST_RATE = 0.3;        // 踏み込む距離（マスに対する比率）
 const HIT_FLASH_MS = 200;           // 当たった相手が白く光る時間
 const BIBEAM_FIRE_MS = 200;         // 小技「ビビーム」が伸びて消えるまでの時間（伸びる・消えるの割合は大技と同じ）
+const ATTACK_BEAM_FIRE_MS = 150;        // 砲手の通常攻撃のビームが伸びて消えるまでの時間（伸びる・消えるの割合は大技と同じ）
+const ATTACK_BEAM_LINE_RATE = 0.25;     // 砲手の通常攻撃のビームの太さ（大技のビームの太さに対する割合）
 const BIBEAM_LINE_RATE = 0.4;       // 小技「ビビーム」の太さ（大技のビームの太さに対する割合）
 const BEAM_CHARGE_MS = 400;         // 大技「ビビビーム」の「ため」の時間（終わった瞬間に当たる）
 const BEAM_FIRE_MS = 250;           // ビームが端まで伸びる時間
@@ -474,6 +476,14 @@ const STANDEE_IMAGES = {
   support: "images/support.svg",   // 薬師
   U: "images/U.svg",               // 敵（ユニット狙い）
   P: "images/P.svg",               // 敵（パラボラ狙い）
+};
+// 構えの立ち絵（コマンドで攻撃か技を選んでいる間）。絵がない役は、ふだんの絵のまま
+const STANDEE_READY_IMAGES = {
+  breaker: "images/breaker_ready.svg",   // 砲手：両手を頭の横へ上げかけ
+};
+// 攻撃の立ち絵（自分の攻撃の演出中）。絵がない役は、ふだんの絵のまま
+const STANDEE_FIRE_IMAGES = {
+  breaker: "images/breaker_fire.svg",    // 砲手：頭の横でダブルピース、額の少し上からビーム
 };
 const END_BTN_SIZE = { w: 140, h: 60 };     // ターン終了ボタンの大きさ（横画面。UI_SCALE倍する前。高さはパラボラ置き場のほうが高ければそちらにそろえる）
 const END_BTN_GAP = 16;                     // ターン終了ボタンと、敵の欄・パラボラ置き場とのすき間（px）
@@ -610,9 +620,9 @@ const DIRS = [
 
 // 味方の役ごとの設定。共通の処理はこの表を見て動く（役ごとに同じ処理を書かない）
 const ROLE_DEFS = {
-  breaker: { name: "砲手", label: "砲", color: "#e0743a", hp: BREAKER_HP, move: BREAKER_MOVE, atk: BREAKER_ATK, smallName: "ビビーム", bigName: "ビビビーム" },
+  breaker: { name: "砲手", label: "砲", color: "#5ec46a", hp: BREAKER_HP, move: BREAKER_MOVE, atk: BREAKER_ATK, smallName: "ビビーム", bigName: "ビビビーム" },
   guard:   { name: "盾役", label: "盾", color: "#4aa0e0", hp: GUARD_HP,   move: GUARD_MOVE,   atk: GUARD_ATK,   smallName: "押し返し", bigName: "吹き飛ばし" },
-  support: { name: "薬師", label: "薬", color: "#5ec46a", hp: SUPPORT_HP, move: SUPPORT_MOVE, atk: SUPPORT_ATK, smallName: "回復", bigName: "範囲回復" },
+  support: { name: "薬師", label: "薬", color: "#e86a9a", hp: SUPPORT_HP, move: SUPPORT_MOVE, atk: SUPPORT_ATK, smallName: "回復", bigName: "範囲回復" },
 };
 const ROLE_ORDER = ["breaker", "guard", "support"];
 const ENEMY_LABEL = "敵";   // 敵の駒の文字（種類は右の欄で見分ける）
@@ -2004,7 +2014,7 @@ function doSkill(u, mode, x, y) {
       if (r && r.type && !standeeEnemy) { standeeEnemy = r; }
     }
   }
-  actionStandee = { ally: u, enemy: standeeEnemy };
+  actionStandee = { ally: u, enemy: standeeEnemy, allyActs: true };   // allyActs：味方が攻撃する側（攻撃の絵にする）
   const standeeToken = actionStandee;
   u.gauge -= skillCost(mode);
   let costText = "";
@@ -2090,6 +2100,10 @@ function playSkillLead(u, mode, x, y) {
     // ビビームはため無しで、撃った瞬間に当たる
     return { impactMs: 0, totalMs: BIBEAM_FIRE_MS };
   }
+  if (mode === "attack" && u.role === "breaker") {
+    // 砲手の通常攻撃もビーム（ルールは隣の敵1体のまま）。踏み込まず、撃った瞬間に当たる
+    return { impactMs: 0, totalMs: Math.max(ATTACK_BEAM_FIRE_MS, HIT_FLASH_MS) };
+  }
   // 通常攻撃・押し返しは踏み込んでから当たる
   addFx("lunge", LUNGE_MS, { pieceKind: "unit", id: u.id, dx: dx, dy: dy });
   let after = HIT_FLASH_MS;
@@ -2114,7 +2128,10 @@ function applySkillHits(u, mode, x, y, hits, refs) {
       addFx("heal", HEAL_PARTICLE_MS, { x: h.x, y: h.y });
     }
   } else if (mode === "small" && u.role === "breaker") {
-    addFx("beam", BIBEAM_FIRE_MS, { x: u.x, y: u.y, dx: dx, dy: dy, cells: skillEffectCells(u, mode, x, y).length, blocked: true, small: true });
+    addFx("beam", BIBEAM_FIRE_MS, { x: u.x, y: u.y, dx: dx, dy: dy, cells: skillEffectCells(u, mode, x, y).length, blocked: true, widthRate: BIBEAM_LINE_RATE });
+  } else if (mode === "attack" && u.role === "breaker") {
+    // 隣のマスの奥のふちまでの、短くて細いビーム
+    addFx("beam", ATTACK_BEAM_FIRE_MS, { x: u.x, y: u.y, dx: dx, dy: dy, cells: 1, blocked: true, widthRate: ATTACK_BEAM_LINE_RATE });
   } else if (mode === "small" && u.role === "guard") {
     addFx("arc", PUSH_ARC_MS, { x: x, y: y, dx: dx, dy: dy });
   } else if (mode === "small" && u.role === "support") {
@@ -2480,7 +2497,7 @@ function runNextEnemy() {
     if (plan.victim) {
       let victimUnit = null;
       if (plan.victim.role) { victimUnit = plan.victim; }
-      actionStandee = { ally: victimUnit, enemy: e };
+      actionStandee = { ally: victimUnit, enemy: e, allyActs: false };
     }
     // 歩くルートと殴る相手が窓の外なら、カメラを寄せて、寄せ終わってから歩き出す
     const watch = plan.path.slice();
@@ -3922,8 +3939,8 @@ function drawFx() {
       }
       const len = full * reach;
       let w = CELL_SIZE * BEAM_WIDTH_RATE;
-      if (f.small) {
-        w = w * BIBEAM_LINE_RATE;   // 小技は細く
+      if (f.widthRate) {
+        w = w * f.widthRate;   // 小技や通常攻撃は細く（widthRate がなければ大技の太さ）
       }
       ctx.lineCap = "round";
       ctx.strokeStyle = COLORS.beam + (BEAM_GLOW_ALPHA * alpha).toFixed(2) + ")";
@@ -4204,7 +4221,10 @@ function renderStandees() {
   if (actionStandee) {
     let a = null;
     if (actionStandee.ally) {
-      a = { key: actionStandee.ally.role, name: ROLE_DEFS[actionStandee.ally.role].name, dead: actionStandee.ally.hp <= 0 };
+      // 自分の攻撃の演出中は攻撃の絵、敵に殴られているときはふだんの絵
+      let pose = "normal";
+      if (actionStandee.allyActs) { pose = "fire"; }
+      a = { key: actionStandee.ally.role, name: ROLE_DEFS[actionStandee.ally.role].name, dead: actionStandee.ally.hp <= 0, pose: pose };
     }
     let en = null;
     if (actionStandee.enemy) {
@@ -4217,7 +4237,10 @@ function renderStandees() {
   const u = selectedUnit();
   let ally = null;
   if (u) {
-    ally = { key: u.role, name: ROLE_DEFS[u.role].name };
+    // コマンドで攻撃か技を選んでいる間（相手を選んでいる間も、予測が出ている間も）は構えの絵
+    let pose = "normal";
+    if (G.mode === "attack" || G.mode === "small" || G.mode === "big") { pose = "ready"; }
+    ally = { key: u.role, name: ROLE_DEFS[u.role].name, pose: pose };
   }
   showStandee($("standeeAlly"), ally, COLORS.standeeAlly);
   let e = null;
@@ -4239,7 +4262,13 @@ function renderStandees() {
   }
   showStandee($("standeeEnemy"), enemy, COLORS.standeeEnemy);
 }
-// 立ち絵の枠に出す（who が null なら隠す。前と同じ相手なら作り直さない）
+// 立ち絵の絵の場所。pose は "normal"（ふだん）/"ready"（構え）/"fire"（攻撃）。その姿の絵がなければ、ふだんの絵
+function standeeImagePath(key, pose) {
+  if (pose === "ready" && STANDEE_READY_IMAGES[key]) { return STANDEE_READY_IMAGES[key]; }
+  if (pose === "fire" && STANDEE_FIRE_IMAGES[key]) { return STANDEE_FIRE_IMAGES[key]; }
+  return STANDEE_IMAGES[key];
+}
+// 立ち絵の枠に出す（who が null なら隠す。前と同じ相手・同じ絵なら作り直さない）
 function showStandee(box, who, color) {
   if (!who) {
     stopStandeeDefeat(box);
@@ -4254,9 +4283,10 @@ function showStandee(box, who, color) {
   } else {
     stopStandeeDefeat(box);
   }
-  if (box.dataset.key === who.key) { return; }
-  box.dataset.key = who.key;
-  const src = STANDEE_IMAGES[who.key];
+  const src = standeeImagePath(who.key, who.pose);
+  const shown = who.key + "|" + src;   // 同じ相手でも、姿（絵）が変わったら作り直す
+  if (box.dataset.key === shown) { return; }
+  box.dataset.key = shown;
   if (src) {
     box.className = "standee";
     box.style.background = "none";
