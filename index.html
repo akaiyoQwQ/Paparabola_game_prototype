@@ -397,10 +397,29 @@ const HEAL_RISE_RATE = 0.6;         // 回復の粒がのぼる高さ（マス�
 const KO_FADE_MS = 300;             // 撃破で消える時間
 const SHAKE_MS = 250;               // 画面揺れの時間（大技だけ）
 const SHAKE_PX = 6;                 // 画面揺れの強さ（px）
-const DAMAGE_POPUP_MS = 700;        // ダメージ数字が浮かんで消える時間
-const DAMAGE_POPUP_RISE = 24;       // ダメージ数字が浮かぶ高さ（px）
-const DAMAGE_POPUP_FONT_RATE = 0.32; // ダメージ数字の大きさ（マスに対する比率）
-const DAMAGE_POPUP_START_RATE = 0.3; // ダメージ数字が出始める高さ（マスの中心から上へ、マスに対する比率）
+const DAMAGE_POPUP_MS = 1000;       // ダメージ数字が浮かんで消える時間
+const DAMAGE_POPUP_RISE = 34;      // ダメージ数字が浮かぶ高さ（px）
+const DAMAGE_POPUP_FONT_RATE = 0.6;  // ダメージ数字の大きさ（マスに対する比率）
+const DAMAGE_POPUP_START_RATE = 0.85; // ダメージ数字が出始める高さ（マスの中心から上へ、マスに対する比率）。HPバーに重ならないよう、バーより上から出す
+const DAMAGE_POPUP_POP_RATE = 0.6;    // ダメージ数字が出た瞬間に、どれだけ大きく出すか（0.6なら1.6倍で出て、元の大きさへ縮む）
+const DAMAGE_POPUP_POP_TIME_RATE = 0.2;  // 数字が元の大きさに縮むまでの時間（全体に対する割合）
+const DAMAGE_POPUP_FADE_RATE = 0.35;  // 数字が薄くなり始めてから消えるまでの時間（全体に対する割合。それまでは濃いまま）
+const DAMAGE_POPUP_OUTLINE = 4;       // ダメージ数字のふちの太さ（px）。盤面の上でも読めるようにする
+// ----- HPが動く演出（このゲームでいちばん大事な出来事なので、目立たせる） -----
+const HP_ANIM_HOLD_MS = 250;          // 減った分が白く残っている時間（回復は、伸び切ったあと明るいまま残る時間）
+const HP_ANIM_DRAIN_MS = 450;         // そのあと削れていく時間（回復は、伸びていく時間）
+const HP_ANIM_AFTER_MS = 200;         // HPが動き終わってから、次の行動へ進むまでの間
+const HP_ANIM_WAIT_MS = HP_ANIM_HOLD_MS + HP_ANIM_DRAIN_MS + HP_ANIM_AFTER_MS;   // 当たってから次へ進むまでに待つ長さ（上の3つの合計）
+const HP_ANIM_BAR_SCALE = 1.8;        // 動いている間の、駒の上のHPバーの太さの倍率
+const HP_ANIM_SHAKE_PX = 3;           // 動いている間の、HPバーの横揺れの幅（px。だんだん小さくなる）
+const HP_ANIM_SHAKE_PERIOD_MS = 60;   // HPバーの横揺れの1往復の時間
+const HP_ANIM_PANEL_STEPS = 6;        // 動いている間に、情報欄のHPの数字を何回書き直すか
+const ATTACK_WINDUP_MS = 150;         // 攻撃の前の間（ため）
+const KNOCKBACK_MS = 220;             // 当たった駒がのけぞって戻るまでの時間
+const KNOCKBACK_DIST_RATE = 0.18;     // のけぞる距離（マスに対する比率）
+const KNOCKBACK_OUT_RATE = 0.25;      // のけぞりきるまでの時間（全体に対する割合。残りの時間で戻る）
+const KO_HOLD_MS = 300;               // 倒れた駒が、HPが0まで削れたあと、消え始めるまで残る時間
+const KO_GHOST_MS = HP_ANIM_HOLD_MS + HP_ANIM_DRAIN_MS + KO_HOLD_MS;   // 倒れた駒が見えたまま残る長さ（HPが削れる時間＋残る時間）
 const FLASH_RADIUS_RATE = 0.45;     // 当たった光の大きさ（マスに対する比率）
 const FLASH_MAX_ALPHA = 0.8;        // 当たった光の最初の濃さ
 const KO_MAX_ALPHA = 0.7;           // 撃破の光の最初の濃さ
@@ -425,9 +444,9 @@ const HEAL_PARTICLE_SIZE = 3;       // 回復の粒の大きさ（px）
 const AREA_HEAL_CELL_ALPHA = 0.45;  // 範囲回復で光る緑のマスの最初の濃さ
 
 // ----- 手応え（ヒットストップ・ためきった演出・カットイン） -----
-const HITSTOP_ATTACK_MS = 60;    // 通常攻撃（味方・敵）で時間を止める長さ
-const HITSTOP_SMALL_MS = 90;     // 小技で止める長さ
-const HITSTOP_BIG_MS = 160;      // 大技で止める長さ
+const HITSTOP_ATTACK_MS = 100;   // 通常攻撃（味方・敵）で時間を止める長さ
+const HITSTOP_SMALL_MS = 130;    // 小技で止める長さ
+const HITSTOP_BIG_MS = 220;     // 大技で止める長さ
 const GAUGE_READY_MS = 1200;     // 「小技OK」「大技OK」を味方の頭の上に出す時間
 const GAUGE_GLOW_MS = 1000;      // 大技の分がたまっている味方の、ゲージの光の周期
 // 駒の上のバー（上にHP、その下にチャージ。敵・拠点・パラボラはHPだけ）。px は CELL_SIZE で描くときの大きさ（ズームで一緒に大きくなる）
@@ -572,6 +591,9 @@ const COLORS = {
   standeeEnemy: "rgba(170,50,50,0.55)",    // 立ち絵の仮の枠（敵）
   routeArrow: "#bff0ff",            // 移動ルートの矢印
   routeArrowEdge: "#14264a",        // 移動ルートの矢印のふち
+  hpLost: "#ffffff",                // HPが減るとき、減った分が残って見える色
+  hpGain: "#aaffcc",                // HPが増えるとき、増えた分が光る色
+  popupOutline: "#10131c",          // ダメージ数字のふち
   moveGoal: "#8fe6ff",              // 移動先のマスの明るい塗りと光る枠
   areaHeal: "rgba(110,240,140,",     // 範囲回復で光るマス（同上）
   heal: "rgba(110,240,140,",         // 回復の粒（同上）
@@ -1734,14 +1756,15 @@ function pushEnemy(e, dx, dy, dist) {
 // 倒れたものを取り除き、勝敗を判定する
 function cleanup() {
   // 倒れたものは、消える前に撃破エフェクトを出す
+  // 倒れた駒は盤面からすぐ消えるので、その場に「残る絵」を出す（HPが0まで削れるのを見せてから、光って消える）
   for (const e of G.enemies) {
-    if (e.hp <= 0) { addFx("ko", KO_FADE_MS, { x: e.x, y: e.y }); }
+    if (e.hp <= 0) { addKoFx(e, "enemy", e.maxHp); }
   }
   for (const pb of G.parabolas) {
-    if (pb.hp <= 0) { addFx("ko", KO_FADE_MS, { x: pb.x, y: pb.y }); }
+    if (pb.hp <= 0) { addKoFx(pb, "parabola", PARABOLA_HP); }
   }
   for (const u of G.units) {
-    if (u.hp <= 0 && !u.downLogged) { addFx("ko", KO_FADE_MS, { x: u.x, y: u.y }); }
+    if (u.hp <= 0 && !u.downLogged) { addKoFx(u, "unit", u.maxHp); }
   }
   const beforeEnemies = G.enemies.length;
   G.enemies = G.enemies.filter(function (e) { return e.hp > 0; });
@@ -1789,6 +1812,15 @@ function cleanup() {
   }
 }
 
+// 倒れた駒の撃破エフェクト。倒れた駒の絵と、0まで削れるHPバーを KO_GHOST_MS の間その場に残し、そのあと光って消える
+function addKoFx(ref, pieceKind, maxHp) {
+  const ghost = {
+    pieceKind: pieceKind, type: ref.type, role: ref.role, maxHp: maxHp,
+    // HPバーの演出だけを受け持つ入れ物（今見えているHPから0へ削る）
+    bar: { hpSeen: 0, hpAnim: { from: hpAnimValue(ref, maxHp), to: 0, start: nowMs() } },
+  };
+  addFx("ko", KO_GHOST_MS + KO_FADE_MS, { x: ref.x, y: ref.y, ghost: ghost });
+}
 // エフェクトを1つ足す（startOffset ms 後に始まる）
 function addFx(kind, dur, data, startOffset) {
   let offset = 0;
@@ -1803,8 +1835,23 @@ function isBusy() {
   if (nowMs() < busyUntil) { return true; }
   return isAnimating();
 }
-// ダメージ（回復）数字と当たった光を出す
+// 当たった駒（敵か味方）を、攻撃してきた側（fromX,fromY）と反対の向きへのけぞらせる。拠点とパラボラは動かない
+function addKnockFx(ref, fromX, fromY) {
+  let pieceKind = "";
+  if (ref.type) {
+    pieceKind = "enemy";
+  } else if (ref.role) {
+    pieceKind = "unit";
+  } else {
+    return;
+  }
+  const dist = Math.hypot(ref.x - fromX, ref.y - fromY);
+  if (dist === 0) { return; }
+  addFx("knock", KNOCKBACK_MS, { pieceKind: pieceKind, id: ref.id, dx: (ref.x - fromX) / dist, dy: (ref.y - fromY) / dist });
+}
+// ダメージ（回復）数字と当たった光を出す。HPが動くので、情報欄の書き直しも予約する
 function addHitFx(x, y, amount, heal) {
+  scheduleHpPanelRefresh();
   if (heal) {
     addFx("popup", DAMAGE_POPUP_MS, { x: x, y: y, text: "+" + amount, color: COLORS.popupHeal });
   } else {
@@ -2052,14 +2099,18 @@ function doSkill(u, mode, x, y) {
   busyUntil = nowMs() + ACTION_CAM_WAIT_MS;
   later(ACTION_CAM_WAIT_MS, function () {
     // 大技は、技の名前のカットインを先に出す
-    let preMs = 0;
+    let preMs = ATTACK_WINDUP_MS;   // 攻撃の前の間（ため）
     if (mode === "big") {
       showCutin(skillName(u, mode), ROLE_DEFS[u.role].color);
-      preMs = CUTIN_MS;
+      preMs = CUTIN_MS + ATTACK_WINDUP_MS;
     }
     busyUntil = nowMs() + preMs;
     later(preMs, function () {
       const timing = playSkillLead(u, mode, x, y);   // 当たる前の演出を出し、当たる時刻と全体の長さを受け取る
+      // 当たるものがあるときは、HPが動き終わるまで次の操作を待たせる
+      if (hits.length > 0) {
+        timing.totalMs = Math.max(timing.totalMs, timing.impactMs + HP_ANIM_WAIT_MS);
+      }
       busyUntil = nowMs() + timing.totalMs;
       later(timing.impactMs, function () {
         applySkillHits(u, mode, x, y, hits, refs);
@@ -2171,6 +2222,10 @@ function applySkillHits(u, mode, x, y, hits, refs) {
     const before = ref.hp;
     ref.hp = hpAfter(ref, hits[i]);
     addHitFx(ref.x, ref.y, Math.abs(ref.hp - before), hits[i].heal);
+    // ダメージで、押し出されないときは、その場でのけぞる（押し出しは滑る演出があるので重ねない）
+    if (!hits[i].heal && !hits[i].push && ref.hp > 0) {
+      addKnockFx(ref, u.x, u.y);
+    }
     if (hits[i].push && ref.type && ref.hp > 0) {
       const fromX = ref.x;
       const fromY = ref.y;
@@ -2534,19 +2589,21 @@ function runNextEnemy() {
         later(ENEMY_TURN_GAP_MS, runNextEnemy);
         return;
       }
-      // 踏み込んで、半分の時点で当たる
-      addFx("lunge", LUNGE_MS, { pieceKind: "enemy", id: e.id, dx: Math.sign(plan.victim.x - e.x), dy: Math.sign(plan.victim.y - e.y) });
-      later(LUNGE_MS / 2, function () {
+      // 少しためてから踏み込んで、踏み込みの半分の時点で当たる
+      addFx("lunge", LUNGE_MS, { pieceKind: "enemy", id: e.id, dx: Math.sign(plan.victim.x - e.x), dy: Math.sign(plan.victim.y - e.y) }, ATTACK_WINDUP_MS);
+      later(ATTACK_WINDUP_MS + LUNGE_MS / 2, function () {
         plan.victim.hp -= ENEMY_ATK;
         addHitFx(plan.victim.x, plan.victim.y, ENEMY_ATK, false);
+        if (plan.victim.hp > 0) { addKnockFx(plan.victim, e.x, e.y); }
         startHitstop(HITSTOP_ATTACK_MS);
         cleanup();
         enemyTurnRange = null;   // 殴り終わったら範囲を消す
         if (G.phase !== "enemy") { return; }   // 負けたらここで止まる
         // 味方が倒れたときは、立ち絵の倒れる演出が流れきるまで待ってから次の敵へ
-        let pause = ENEMY_ATTACK_PAUSE_MS;
+        // HPが動き終わるまでは次の敵へ進まない
+        let pause = Math.max(ENEMY_ATTACK_PAUSE_MS, HP_ANIM_WAIT_MS);
         if (actionStandee && actionStandee.ally && actionStandee.ally.hp <= 0) {
-          pause = Math.max(ENEMY_ATTACK_PAUSE_MS, STANDEE_DEFEAT_MS);
+          pause = Math.max(pause, STANDEE_DEFEAT_MS, KO_GHOST_MS + KO_FADE_MS);
         }
         later(pause, function () {
           actionStandee = null;
@@ -3009,16 +3066,90 @@ function fillCells(list, color) {
   }
 }
 
+// HPが動く演出の、今の進み具合（0〜1）。減るときは「残る→削れる」、増えるときは「伸びる→明るいまま残る」
+function hpAnimProgress(a) {
+  const t = nowMs() - a.start;
+  let p = 0;
+  if (a.to < a.from) {
+    p = (t - HP_ANIM_HOLD_MS) / HP_ANIM_DRAIN_MS;
+  } else {
+    p = t / HP_ANIM_DRAIN_MS;
+  }
+  p = Math.max(0, Math.min(1, p));
+  return 1 - (1 - p) * (1 - p);   // 最初は速く、終わりはゆっくり
+}
+// ref（味方・敵・パラボラ・拠点）の、今見せているHP（演出の途中なら途中の値）
+function hpAnimValue(ref, fallback) {
+  if (ref.hpAnim) { return ref.hpAnim.from + (ref.hpAnim.to - ref.hpAnim.from) * hpAnimProgress(ref.hpAnim); }
+  if (ref.hpSeen === undefined) { return fallback; }
+  return ref.hpSeen;
+}
+// HPの見せ方を決める。前に見たときからHPが変わっていたら、そこから演出を始める
+// 返すもの：shown（今見せるHP）、from / to（演出の始めと終わり）、active（演出中か）、fade（揺れの強さ 1→0）
+function hpAnimState(ref, hp) {
+  const target = Math.max(0, hp);
+  const still = { shown: target, from: target, to: target, active: false, fade: 0 };
+  if (!ref) { return still; }
+  if (ref.hpSeen === undefined) {
+    ref.hpSeen = target;
+    ref.hpAnim = null;
+  }
+  if (ref.hpSeen !== target) {
+    ref.hpAnim = { from: hpAnimValue(ref, target), to: target, start: nowMs() };
+    ref.hpSeen = target;
+  }
+  const a = ref.hpAnim;
+  if (!a) { return still; }
+  const t = nowMs() - a.start;
+  const total = HP_ANIM_HOLD_MS + HP_ANIM_DRAIN_MS;
+  if (t >= total) {
+    ref.hpAnim = null;
+    return still;
+  }
+  return { shown: a.from + (a.to - a.from) * hpAnimProgress(a), from: a.from, to: a.to, active: true, fade: 1 - t / total };
+}
+// 情報欄に出すHP（演出の途中は、途中の値を整数にして出す）
+function hpPanelValue(ref, hp) {
+  return Math.round(hpAnimState(ref, hp).shown);
+}
+// HPが動いている間、情報欄を何回か書き直す（later は呼んだあとに画面を更新する）
+function scheduleHpPanelRefresh() {
+  for (let i = 1; i <= HP_ANIM_PANEL_STEPS; i++) {
+    later(Math.round((HP_ANIM_HOLD_MS + HP_ANIM_DRAIN_MS) * i / HP_ANIM_PANEL_STEPS), function () {});   // 端数のない時間にそろえる
+  }
+}
+
 // 駒の上のHPのバーを描く（cx,cyはピクセル座標の中心。ref は予測の行を探すのに使う）
+// HPが変わった直後は、バーを太くして揺らし、減った分を白く残してから削る（増えた分は明るい緑で伸ばす）
 // color：味方側は COLORS.hpBarAlly、敵側は COLORS.hpBarEnemy
 // 戦闘予測を出している相手なら、減る（増える）分を白で点滅させる
 function drawHpBarAt(cx, cy, ref, hp, maxHp, color) {
   const w = CELL_SIZE * UNIT_BAR_WIDTH_RATE;
-  const left = cx - w / 2;
-  const top = cy - CELL_SIZE / 2 + CELL_SIZE * UNIT_BAR_TOP_RATE;
-  const h = UNIT_HP_BAR_HEIGHT;
+  let left = cx - w / 2;
+  let top = cy - CELL_SIZE / 2 + CELL_SIZE * UNIT_BAR_TOP_RATE;
+  let h = UNIT_HP_BAR_HEIGHT;
+  const st = hpAnimState(ref, hp);
+  if (st.active) {
+    // 太くして（下の端はそのまま、上へ伸ばす）、横に揺らす
+    top -= h * (HP_ANIM_BAR_SCALE - 1);
+    h = h * HP_ANIM_BAR_SCALE;
+    left += Math.sin(nowMs() / HP_ANIM_SHAKE_PERIOD_MS * Math.PI * 2) * HP_ANIM_SHAKE_PX * st.fade;
+  }
   ctx.fillStyle = COLORS.barBack;
   ctx.fillRect(left - UNIT_BAR_BORDER, top - UNIT_BAR_BORDER, w + UNIT_BAR_BORDER * 2, h + UNIT_BAR_BORDER * 2);
+  if (st.active) {
+    // 変わらない分は元の色、動いている分は白（減る）か明るい緑（増える）
+    const keepHp = Math.min(st.from, st.to);
+    ctx.fillStyle = color;
+    ctx.fillRect(left, top, w * keepHp / maxHp, h);
+    if (st.to < st.from) {
+      ctx.fillStyle = COLORS.hpLost;
+    } else {
+      ctx.fillStyle = COLORS.hpGain;
+    }
+    ctx.fillRect(left + w * keepHp / maxHp, top, w * (st.shown - keepHp) / maxHp, h);
+    return;
+  }
   const now = Math.max(0, hp) / maxHp;
   const row = forecastRowFor(ref);
   if (!row) {
@@ -3109,6 +3240,17 @@ function fxOffset(pieceKind, piece, c) {
       const d = Math.sin(t * Math.PI) * CELL_SIZE * LUNGE_DIST_RATE;
       cx += f.dx * d;
       cy += f.dy * d;
+    }
+    if (f.kind === "knock" && f.pieceKind === pieceKind && f.id === piece.id) {
+      // 攻撃された向きへ素早くのけぞり、ゆっくり戻る
+      let d = 0;
+      if (t < KNOCKBACK_OUT_RATE) {
+        d = Math.sin(t / KNOCKBACK_OUT_RATE * Math.PI / 2);
+      } else {
+        d = Math.cos((t - KNOCKBACK_OUT_RATE) / (1 - KNOCKBACK_OUT_RATE) * Math.PI / 2);
+      }
+      cx += f.dx * d * CELL_SIZE * KNOCKBACK_DIST_RATE;
+      cy += f.dy * d * CELL_SIZE * KNOCKBACK_DIST_RATE;
     }
     if (f.kind === "slide" && pieceKind === "enemy" && f.id === piece.id) {
       // 元の位置から今の位置へ滑る
@@ -3584,33 +3726,13 @@ function draw() {
   // パラボラ（お皿の形）
   for (const p of G.parabolas) {
     const c = cellCenter(p.x, p.y);
-    ctx.strokeStyle = COLORS.parabola;
-    ctx.lineWidth = DISH_LINE_WIDTH;
-    ctx.beginPath();
-    ctx.arc(c.cx, c.cy, CELL_SIZE * DISH_RADIUS_RATE, Math.PI * DISH_ARC_START, Math.PI * DISH_ARC_END);
-    ctx.stroke();
-    ctx.fillStyle = COLORS.parabola;
-    ctx.beginPath();
-    ctx.arc(c.cx, c.cy, DISH_LINE_WIDTH, 0, Math.PI * 2);
-    ctx.fill();
+    drawParabolaBody(c);
     drawHpBar(p.x, p.y, p, p.hp, PARABOLA_HP, COLORS.hpBarAlly);   // パラボラは味方の持ち物なので味方の色
   }
   // 敵（三角形）
   for (const e of G.enemies) {
     const c = enemyDrawCenter(e);
-    const s = CELL_SIZE * ENEMY_SIZE_RATE;
-    if (e.type === "P") {
-      ctx.fillStyle = COLORS.enemyP;
-    } else {
-      ctx.fillStyle = COLORS.enemyU;
-    }
-    ctx.beginPath();
-    ctx.moveTo(c.cx, c.cy - s);
-    ctx.lineTo(c.cx + s, c.cy + s * ENEMY_BOTTOM_RATE);
-    ctx.lineTo(c.cx - s, c.cy + s * ENEMY_BOTTOM_RATE);
-    ctx.closePath();
-    ctx.fill();
-    drawLabelAt(c.cx, c.cy, ENEMY_LABEL);
+    drawEnemyBody(c, e.type);
     drawHpBarAt(c.cx, c.cy, e, e.hp, e.maxHp, COLORS.hpBarEnemy);
   }
   // 味方（円）
@@ -3846,6 +3968,56 @@ function currentShake() {
 }
 
 // エフェクトをまとめて描く。終わったものは捨てる
+// 敵の駒の形（三角形と文字）
+function drawEnemyBody(c, type) {
+  const s = CELL_SIZE * ENEMY_SIZE_RATE;
+  if (type === "P") {
+    ctx.fillStyle = COLORS.enemyP;
+  } else {
+    ctx.fillStyle = COLORS.enemyU;
+  }
+  ctx.beginPath();
+  ctx.moveTo(c.cx, c.cy - s);
+  ctx.lineTo(c.cx + s, c.cy + s * ENEMY_BOTTOM_RATE);
+  ctx.lineTo(c.cx - s, c.cy + s * ENEMY_BOTTOM_RATE);
+  ctx.closePath();
+  ctx.fill();
+  drawLabelAt(c.cx, c.cy, ENEMY_LABEL);
+}
+// パラボラの形（皿の弧と真ん中の点）
+function drawParabolaBody(c) {
+  ctx.strokeStyle = COLORS.parabola;
+  ctx.lineWidth = DISH_LINE_WIDTH;
+  ctx.beginPath();
+  ctx.arc(c.cx, c.cy, CELL_SIZE * DISH_RADIUS_RATE, Math.PI * DISH_ARC_START, Math.PI * DISH_ARC_END);
+  ctx.stroke();
+  ctx.fillStyle = COLORS.parabola;
+  ctx.beginPath();
+  ctx.arc(c.cx, c.cy, DISH_LINE_WIDTH, 0, Math.PI * 2);
+  ctx.fill();
+}
+// 倒れた駒の「残る絵」：駒の形と、0まで削れるHPバー。alpha は濃さ（消えるときに下がる）
+function drawGhostPiece(g, c, alpha) {
+  if (!g || alpha <= 0) { return; }
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  let barColor = COLORS.hpBarAlly;
+  if (g.pieceKind === "enemy") {
+    drawEnemyBody(c, g.type);
+    barColor = COLORS.hpBarEnemy;
+  } else if (g.pieceKind === "parabola") {
+    drawParabolaBody(c);
+  } else {
+    const def = ROLE_DEFS[g.role];
+    ctx.fillStyle = def.color;
+    ctx.beginPath();
+    ctx.arc(c.cx, c.cy, CELL_SIZE * UNIT_RADIUS_RATE, 0, Math.PI * 2);
+    ctx.fill();
+    drawLabelAt(c.cx, c.cy, def.label);
+  }
+  drawHpBarAt(c.cx, c.cy, g.bar, 0, g.maxHp, barColor);
+  ctx.restore();
+}
 function drawFx() {
   const now = nowMs();
   fx = fx.filter(function (f) { return now - f.start < f.dur; });
@@ -3905,23 +4077,34 @@ function drawFx() {
       ctx.arc(c.cx, c.cy, CELL_SIZE * FLASH_RADIUS_RATE, 0, Math.PI * 2);
       ctx.fill();
     } else if (f.kind === "ko") {
-      // 光りながら広がって薄くなる
+      // 倒れた駒をその場に残してHPが削れるのを見せ（KO_GHOST_MS）、そのあと光りながら広がって薄くなる（KO_FADE_MS）
       const c = cellCenter(f.x, f.y);
-      ctx.fillStyle = COLORS.flash + (fade * KO_MAX_ALPHA).toFixed(2) + ")";
-      ctx.beginPath();
-      ctx.arc(c.cx, c.cy, CELL_SIZE * (KO_RADIUS_START_RATE + KO_RADIUS_GROW_RATE * t), 0, Math.PI * 2);
-      ctx.fill();
+      const koT = Math.max(0, (now - f.start - KO_GHOST_MS) / KO_FADE_MS);   // 消える部分の進み具合 0〜1
+      drawGhostPiece(f.ghost, c, 1 - koT);
+      if (now - f.start >= KO_GHOST_MS) {
+        ctx.fillStyle = COLORS.flash + ((1 - koT) * KO_MAX_ALPHA).toFixed(2) + ")";
+        ctx.beginPath();
+        ctx.arc(c.cx, c.cy, CELL_SIZE * (KO_RADIUS_START_RATE + KO_RADIUS_GROW_RATE * koT), 0, Math.PI * 2);
+        ctx.fill();
+      }
     } else if (f.kind === "popup") {
       const c = cellCenter(f.x, f.y);
-      ctx.globalAlpha = fade;
-      ctx.fillStyle = f.color;
-      // 文字の大きさは、指定があればそれを使う（合計「+3」は大きめ）
+      // 終わりの DAMAGE_POPUP_FADE_RATE の間だけ薄くなる（それまでは濃いまま読ませる）
+      ctx.globalAlpha = Math.min(1, (1 - t) / DAMAGE_POPUP_FADE_RATE);
+      // 文字の大きさは、指定があればそれを使う（合計「+3」は大きめ）。出た瞬間は大きく、すぐ元の大きさへ縮む（ぽんと跳ねる）
       let fontRate = DAMAGE_POPUP_FONT_RATE;
       if (f.fontRate) { fontRate = f.fontRate; }
-      ctx.font = "bold " + Math.floor(CELL_SIZE * fontRate) + "px sans-serif";
+      const pop = 1 + DAMAGE_POPUP_POP_RATE * Math.max(0, 1 - t / DAMAGE_POPUP_POP_TIME_RATE);
+      ctx.font = "bold " + Math.floor(CELL_SIZE * fontRate * pop) + "px sans-serif";
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      ctx.fillText(f.text, c.cx, c.cy - CELL_SIZE * DAMAGE_POPUP_START_RATE - DAMAGE_POPUP_RISE * t);
+      const popY = c.cy - CELL_SIZE * DAMAGE_POPUP_START_RATE - DAMAGE_POPUP_RISE * t;
+      ctx.lineJoin = "round";
+      ctx.strokeStyle = COLORS.popupOutline;
+      ctx.lineWidth = DAMAGE_POPUP_OUTLINE;
+      ctx.strokeText(f.text, c.cx, popY);
+      ctx.fillStyle = f.color;
+      ctx.fillText(f.text, c.cx, popY);
       ctx.globalAlpha = 1;
     } else if (f.kind === "charge") {
       // 周りから光の粒が集まってくる
@@ -4203,7 +4386,7 @@ function renderAllyInfo() {
   }
   box.innerHTML =
     '<div class="name">' + def.name + '</div>' +
-    'HP ' + u.hp + '/' + u.maxHp + '<div class="bar"><div style="width:' + (Math.max(0, u.hp) / u.maxHp * 100) + '%"></div></div>' +
+    'HP ' + hpPanelValue(u, u.hp) + '/' + u.maxHp + '<div class="bar"><div style="width:' + (hpAnimState(u, u.hp).shown / u.maxHp * 100) + '%"></div></div>' +
     'ゲージ ' + shownGauge(u) + gaugeStateText(shownGauge(u)) + '<br>' +
     '移動 ' + def.move + '　攻撃 ' + def.atk + '<br>' +
     '小技 ' + def.smallName + '（' + SMALL_SKILL_COST + '）<br>' +
@@ -4371,7 +4554,7 @@ function renderEnemyInfo() {
   }
   box.innerHTML =
     '<div class="name">' + name + '</div>' +
-    'HP ' + Math.max(0, ref.hp) + '/' + max + '<div class="bar"><div style="width:' + (Math.max(0, ref.hp) / max * 100) + '%"></div></div>' +
+    'HP ' + hpPanelValue(ref, ref.hp) + '/' + max + '<div class="bar"><div style="width:' + (hpAnimState(ref, ref.hp).shown / max * 100) + '%"></div></div>' +
     note;
 }
 
