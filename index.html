@@ -504,6 +504,23 @@ const STANDEE_READY_IMAGES = {
 const STANDEE_FIRE_IMAGES = {
   breaker: "images/breaker_fire.svg",    // 砲手：頭の横でダブルピース、額の少し上からビーム
 };
+// 攻撃のコマ（構えの絵から攻撃の絵までの間に、順に出す途中の絵）。ない役は、構えからすぐ攻撃の絵に切り替わる
+const STANDEE_FIRE_FRAMES = {
+  breaker: ["images/breaker_fire_1.svg", "images/breaker_fire_2.svg", "images/breaker_fire_3.svg", "images/breaker_fire_4.svg"],   // ため → 途中 → 途中 → 行きすぎ
+};
+const STANDEE_FIRE_FRAME_MS = 45;     // 攻撃のコマ1枚を出している時間（ミリ秒）
+// ----- 立ち絵そのものの動き（絵を差し替えずに、動かす・大きくする・光らせる） -----
+const STANDEE_READY_MS = 140;         // 構えで沈みきるまでの時間
+const STANDEE_READY_SINK_PX = 10;     // 構えで沈む深さ（px）
+const STANDEE_FIRE_MS = 350;          // 撃つ動き（跳ねて踏み出す）の長さ
+const STANDEE_FIRE_HOP_PX = 26;       // 撃つ瞬間に跳ねる高さ（px）
+const STANDEE_FIRE_STEP_PX = 30;      // 相手のほうへ踏み出す距離（px）
+const STANDEE_FIRE_REST_RATE = 0.4;   // 撃ち終わったあと、踏み出した距離のうちどれだけ前に残るか（0なら元の場所へ戻る）
+const STANDEE_FIRE_SCALE = 1.12;      // 撃つ瞬間の大きさの倍率
+const STANDEE_HIT_MS = 300;           // 攻撃された側が、のけぞって揺れる長さ
+const STANDEE_HIT_BACK_PX = 22;       // 攻撃された側が、のけぞる距離（px）
+const STANDEE_HIT_SHAKE_COUNT = 3;    // のけぞったあと、戻りながら揺れる回数
+const STANDEE_HIT_FLASH = 1.8;        // 攻撃された瞬間の明るさの倍率（1でふだんの明るさ）
 const END_BTN_SIZE = { w: 140, h: 60 };     // ターン終了ボタンの大きさ（横画面。UI_SCALE倍する前。高さはパラボラ置き場のほうが高ければそちらにそろえる）
 const END_BTN_GAP = 16;                     // ターン終了ボタンと、敵の欄・パラボラ置き場とのすき間（px）
 const GUIDE_POS = { y: 96 };                // チュートリアルの指示文（上端から。横は真ん中）
@@ -806,7 +823,7 @@ let pending = null;     // 予測を出しているマス { unitId, mode, x, y }
 let hoverCell = null;   // カーソルが乗っているマス（範囲回復の範囲の表示に使う）
 let pointerIsMouse = false;   // 最後に動かしたのがマウスか（カーソルを乗せたときのルートの矢印は、マウスのときだけ出す）
 let unitDrag = null;    // 味方をドラッグしている間 { id, route:[{x,y}...]（元の位置から指の下まで）, px, py（指の位置。絵の上のpx） }
-let actionStandee = null;   // 攻撃の演出中に出し続ける立ち絵 { ally: 味方の駒かnull, enemy: 敵の駒かnull }。nullならふだんどおり
+let actionStandee = null;   // 攻撃の演出中に出し続ける立ち絵 { ally: 味方の駒かnull, enemy: 敵の駒かnull, allyActs: 味方が攻撃する側か, fireStart: 攻撃する側が動き出す時刻, fired: 動き出したか, shownSrc: 今出している味方の絵 }。nullならふだんどおり
 let runToken = 0;
 let rangeEnemyId = -1;        // クリックして範囲を出している敵のid（-1は出していない）
 let pendingTarget = null;     // 予測の相手のマス（届く敵を先にクリックしてコマンドを押したとき。右の立ち絵に出す敵を探すのに使う）
@@ -2078,7 +2095,10 @@ function doSkill(u, mode, x, y) {
       if (r && r.type && !standeeEnemy) { standeeEnemy = r; }
     }
   }
-  actionStandee = { ally: u, enemy: standeeEnemy, allyActs: true };   // allyActs：味方が攻撃する側（攻撃の絵にする）
+  // allyActs：味方が攻撃する側。fireStart：カメラが寄り終わって（大技はカットインも終わって）、ためが始まる時刻。そこから攻撃のコマと動きを流す
+  let standeeLead = ACTION_CAM_WAIT_MS;
+  if (mode === "big") { standeeLead += CUTIN_MS; }
+  actionStandee = { ally: u, enemy: standeeEnemy, allyActs: true, fireStart: nowMs() + standeeLead, fired: false, shownSrc: "" };
   const standeeToken = actionStandee;
   u.gauge -= skillCost(mode);
   let costText = "";
@@ -2115,6 +2135,7 @@ function doSkill(u, mode, x, y) {
       later(timing.impactMs, function () {
         applySkillHits(u, mode, x, y, hits, refs);
         cleanup();
+        if (actionStandee === standeeToken && hits.length > 0 && u.role !== "support") { playStandeeHit(); }   // 攻撃された側の立ち絵をのけぞらせる（回復では動かさない）
       });
       // 演出が終わったら止めていた操作を戻して、パネルを更新する
       later(timing.totalMs, function () { skillRunning = false; });
@@ -2569,7 +2590,7 @@ function runNextEnemy() {
     if (plan.victim) {
       let victimUnit = null;
       if (plan.victim.role) { victimUnit = plan.victim; }
-      actionStandee = { ally: victimUnit, enemy: e, allyActs: false };
+      actionStandee = { ally: victimUnit, enemy: e, allyActs: false, fireStart: Infinity, fired: false, shownSrc: "" };   // 敵が動き出す時刻は、歩き終わったときに決める
     }
     // 歩くルートと殴る相手が窓の外なら、カメラを寄せて、寄せ終わってから歩き出す
     const watch = plan.path.slice();
@@ -2589,12 +2610,14 @@ function runNextEnemy() {
         later(ENEMY_TURN_GAP_MS, runNextEnemy);
         return;
       }
-      // 少しためてから踏み込んで、踏み込みの半分の時点で当たる
+      // 少しためてから踏み込んで、踏み込みの半分の時点で当たる（敵の立ち絵も、ここから動き出す）
+      if (actionStandee) { actionStandee.fireStart = nowMs(); }
       addFx("lunge", LUNGE_MS, { pieceKind: "enemy", id: e.id, dx: Math.sign(plan.victim.x - e.x), dy: Math.sign(plan.victim.y - e.y) }, ATTACK_WINDUP_MS);
       later(ATTACK_WINDUP_MS + LUNGE_MS / 2, function () {
         plan.victim.hp -= ENEMY_ATK;
         addHitFx(plan.victim.x, plan.victim.y, ENEMY_ATK, false);
         if (plan.victim.hp > 0) { addKnockFx(plan.victim, e.x, e.y); }
+        playStandeeHit();
         startHitstop(HITSTOP_ATTACK_MS);
         cleanup();
         enemyTurnRange = null;   // 殴り終わったら範囲を消す
@@ -4422,10 +4445,14 @@ function renderStandees() {
   if (actionStandee) {
     let a = null;
     if (actionStandee.ally) {
-      // 自分の攻撃の演出中は攻撃の絵、敵に殴られているときはふだんの絵
+      // 自分の攻撃の演出中は、動き出すまで構えの絵、動き出したら攻撃のコマ → 攻撃の絵。敵に殴られているときはふだんの絵
       let pose = "normal";
-      if (actionStandee.allyActs) { pose = "fire"; }
-      a = { key: actionStandee.ally.role, name: ROLE_DEFS[actionStandee.ally.role].name, dead: actionStandee.ally.hp <= 0, pose: pose };
+      if (actionStandee.allyActs) {
+        pose = "fire";
+        if (nowMs() < actionStandee.fireStart) { pose = "ready"; }
+      }
+      a = { key: actionStandee.ally.role, name: ROLE_DEFS[actionStandee.ally.role].name, dead: actionStandee.ally.hp <= 0, pose: pose,
+            elapsed: nowMs() - actionStandee.fireStart };
     }
     let en = null;
     if (actionStandee.enemy) {
@@ -4433,6 +4460,7 @@ function renderStandees() {
     }
     showStandee($("standeeAlly"), a, COLORS.standeeAlly);
     showStandee($("standeeEnemy"), en, COLORS.standeeEnemy);
+    if (a) { actionStandee.shownSrc = standeeImagePath(a.key, a.pose, a.elapsed); }
     return;
   }
   const u = selectedUnit();
@@ -4444,6 +4472,13 @@ function renderStandees() {
     ally = { key: u.role, name: ROLE_DEFS[u.role].name, pose: pose };
   }
   showStandee($("standeeAlly"), ally, COLORS.standeeAlly);
+  // 構えの間は少し沈む。構えをやめたら元の高さへ戻す
+  if (ally && ally.pose === "ready") {
+    playStandeeMotion($("standeeAlly"), "ready", 1);
+  } else {
+    playStandeeMotion($("standeeAlly"), "", 1);
+  }
+  playStandeeMotion($("standeeEnemy"), "", -1);
   let e = null;
   const fc = currentForecast();
   if (fc) {
@@ -4464,10 +4499,104 @@ function renderStandees() {
   showStandee($("standeeEnemy"), enemy, COLORS.standeeEnemy);
 }
 // 立ち絵の絵の場所。pose は "normal"（ふだん）/"ready"（構え）/"fire"（攻撃）。その姿の絵がなければ、ふだんの絵
-function standeeImagePath(key, pose) {
+// elapsed：攻撃が動き出してからの時間（ミリ秒）。攻撃のコマがある役は、その時間に合うコマを返す（省くとコマは使わない）
+function standeeImagePath(key, pose, elapsed) {
   if (pose === "ready" && STANDEE_READY_IMAGES[key]) { return STANDEE_READY_IMAGES[key]; }
-  if (pose === "fire" && STANDEE_FIRE_IMAGES[key]) { return STANDEE_FIRE_IMAGES[key]; }
+  if (pose === "fire") {
+    const frames = STANDEE_FIRE_FRAMES[key];
+    if (frames && elapsed !== undefined) {
+      const index = Math.floor(elapsed / STANDEE_FIRE_FRAME_MS);
+      if (index >= 0 && index < frames.length) { return frames[index]; }
+    }
+    if (STANDEE_FIRE_IMAGES[key]) { return STANDEE_FIRE_IMAGES[key]; }
+  }
   return STANDEE_IMAGES[key];
+}
+// 立ち絵の絵を先に読み込んでおく（コマを切り替えるときに、絵が一瞬消えないように）
+function preloadStandeeImages() {
+  if (typeof Image === "undefined") { return; }
+  const lists = [STANDEE_IMAGES, STANDEE_READY_IMAGES, STANDEE_FIRE_IMAGES, STANDEE_FIRE_FRAMES];
+  for (const list of lists) {
+    for (const key in list) {
+      const paths = [].concat(list[key]);   // 1枚でも何枚でも、並びにそろえる
+      for (const path of paths) {
+        if (path) { new Image().src = path; }
+      }
+    }
+  }
+}
+// 立ち絵の中の絵（img）。仮の枠のときや、まだ出していないときは null
+function standeeImg(box) {
+  const img = box.firstElementChild;
+  if (img && img.tagName === "IMG") { return img; }
+  return null;
+}
+// 立ち絵そのものを動かす。name："ready"（沈む）/"fire"（跳ねて踏み出す）/"hit"（のけぞって揺れる）/""（動きを消して元に戻す）
+// dir：相手のいる向き（味方の立ち絵は 1 で右、敵の立ち絵は -1 で左）。同じ動きを続けて頼まれたら、やり直さない
+function playStandeeMotion(box, name, dir) {
+  if (box.dataset.motion === name && name !== "hit") { return; }
+  const img = standeeImg(box);
+  box.dataset.motion = name;
+  if (!img || !img.animate) { return; }
+  if (name !== "hit") {
+    for (const a of img.getAnimations()) { a.cancel(); }
+  }
+  if (name === "ready") {
+    img.animate([{ transform: "translate(0px, 0px)" }, { transform: "translate(0px, " + STANDEE_READY_SINK_PX + "px)" }],
+      { duration: STANDEE_READY_MS, easing: "ease-out", fill: "forwards" });
+  } else if (name === "fire") {
+    const step = STANDEE_FIRE_STEP_PX * dir;
+    img.animate([
+      { offset: 0, transform: "translate(0px, " + STANDEE_READY_SINK_PX + "px) scale(1)" },
+      { offset: 0.35, transform: "translate(" + step * 0.6 + "px, " + (-STANDEE_FIRE_HOP_PX) + "px) scale(" + STANDEE_FIRE_SCALE + ")" },
+      { offset: 0.65, transform: "translate(" + step + "px, 0px) scale(1)" },
+      { offset: 1, transform: "translate(" + step * STANDEE_FIRE_REST_RATE + "px, 0px) scale(1)" },
+    ], { duration: STANDEE_FIRE_MS, easing: "ease-out", fill: "forwards" });
+  } else if (name === "hit") {
+    // 相手と反対の向きへのけぞり、戻りながら揺れる。最初だけ明るく光る
+    const back = -STANDEE_HIT_BACK_PX * dir;
+    const frames = [{ offset: 0, transform: "translate(0px, 0px)", filter: "brightness(" + STANDEE_HIT_FLASH + ")" },
+                    { offset: 0.2, transform: "translate(" + back + "px, 0px)", filter: "brightness(" + STANDEE_HIT_FLASH + ")" }];
+    for (let i = 1; i <= STANDEE_HIT_SHAKE_COUNT; i++) {
+      const rate = 1 - i / (STANDEE_HIT_SHAKE_COUNT + 1);   // だんだん小さく
+      let side = 1;
+      if (i % 2 === 1) { side = -0.5; }                      // 行きすぎて戻る
+      frames.push({ offset: 0.2 + 0.8 * i / (STANDEE_HIT_SHAKE_COUNT + 1), transform: "translate(" + back * rate * side + "px, 0px)", filter: "brightness(1)" });
+    }
+    frames.push({ offset: 1, transform: "translate(0px, 0px)", filter: "brightness(1)" });
+    img.animate(frames, { duration: STANDEE_HIT_MS, easing: "linear" });
+  }
+}
+// 攻撃が当たった瞬間：攻撃された側の立ち絵をのけぞらせる（倒れたときは、倒れる演出に任せる）
+function playStandeeHit() {
+  if (!actionStandee) { return; }
+  if (actionStandee.allyActs) {
+    if (actionStandee.enemy && actionStandee.enemy.hp > 0) { playStandeeMotion($("standeeEnemy"), "hit", -1); }
+  } else if (actionStandee.ally && actionStandee.ally.hp > 0) {
+    playStandeeMotion($("standeeAlly"), "hit", 1);
+  }
+}
+// 毎フレーム：攻撃の演出中、攻撃する側が動き出す時刻になったら動きを流し、攻撃のコマが進んだら絵を差し替える
+function tickStandees() {
+  const s = actionStandee;
+  if (!s) { return; }
+  const elapsed = nowMs() - s.fireStart;
+  if (!s.fired && elapsed >= 0) {
+    s.fired = true;
+    if (s.allyActs) {
+      renderStandees();   // 先に攻撃のコマへ差し替えてから動かす
+      playStandeeMotion($("standeeAlly"), "fire", 1);
+    } else {
+      playStandeeMotion($("standeeEnemy"), "fire", -1);
+    }
+    return;
+  }
+  // 味方が攻撃する側のときだけ、コマが進んだかを見る
+  if (s.allyActs && s.ally) {
+    let pose = "fire";
+    if (elapsed < 0) { pose = "ready"; }
+    if (standeeImagePath(s.ally.role, pose, elapsed) !== s.shownSrc) { renderStandees(); }
+  }
 }
 // 立ち絵の枠に出す（who が null なら隠す。前と同じ相手・同じ絵なら作り直さない）
 function showStandee(box, who, color) {
@@ -4475,6 +4604,7 @@ function showStandee(box, who, color) {
     stopStandeeDefeat(box);
     box.style.display = "none";
     box.dataset.key = "";
+    box.dataset.who = "";
     return;
   }
   box.style.display = "flex";
@@ -4484,16 +4614,25 @@ function showStandee(box, who, color) {
   } else {
     stopStandeeDefeat(box);
   }
-  const src = standeeImagePath(who.key, who.pose);
+  const src = standeeImagePath(who.key, who.pose, who.elapsed);
   const shown = who.key + "|" + src;   // 同じ相手でも、姿（絵）が変わったら作り直す
   if (box.dataset.key === shown) { return; }
   box.dataset.key = shown;
   if (src) {
+    // 同じ相手で絵だけ変わるとき（構え・攻撃のコマ）は、絵の場所だけ差し替える（作り直すと、流している動きが消える）
+    const img = standeeImg(box);
+    if (img && box.dataset.who === who.key) {
+      img.setAttribute("src", src);
+      return;
+    }
+    box.dataset.who = who.key;
+    box.dataset.motion = "";
     box.className = "standee";
     box.style.background = "none";
     box.innerHTML = '<img alt="" src="' + src + '">';
     return;
   }
+  box.dataset.who = "";
   box.className = "standee placeholder";
   box.style.background = color;
   box.innerHTML = '<div class="sName">' + who.name + '</div><div class="sNote">立ち絵（仮）</div>';
@@ -5132,11 +5271,13 @@ function loop() {
   drawMinimap();
   positionCommandMenu();
   updateForecastBlink();
+  tickStandees();
   requestAnimationFrame(loop);
 }
 
 function init() {
   canvas = $("cv");
+  preloadStandeeImages();
   // フィールドは画面いっぱい。絵は CELL_SIZE の大きさで描き、画面の細かさで出す（ぼやけないように、描く前に拡大する）
   canvas.width = layout.screen.w;
   canvas.height = layout.screen.h;
