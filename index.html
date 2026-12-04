@@ -1022,8 +1022,8 @@ function tutorialNextRound() {
   }
 }
 
-// 移動したあと：隣に敵がいれば攻撃へ、いなければターン終了へ
-// （チュートリアル2は、待機させて敵のターンへ）
+// 移動したあと：隣に敵がいれば攻撃へ、いなければ待機させてターン終了へ
+// （チュートリアル2は、いつも待機させて敵のターンへ）
 function tutorialAfterMove(u) {
   G.selectedId = u.id;
   if (isTutorial2()) {
@@ -1034,8 +1034,8 @@ function tutorialAfterMove(u) {
   if (adjacentEnemy(u)) {
     G.tutStep = "attackBtn";
   } else {
-    G.tutStep = "end";
-    G.menuOpen = false;   // 届かないときはメニューを出さず、ターン終了だけを案内する
+    G.tutStep = "wait";   // 届かないときは「待機」でその場所に決めてから、ターン終了へ（決めないと元の場所へ戻る）
+    G.menuOpen = true;
   }
 }
 
@@ -1090,9 +1090,12 @@ function tutorialText() {
   if (G.tutStep === "attackBtn") { return "「通常攻撃」を押そう"; }
   if (G.tutStep === "target") { return "光っている敵をタップしよう。戦闘予測が出ます"; }
   if (G.tutStep === "confirm") { return "もう一度タップで攻撃！"; }
-  if (G.tutStep === "end") {
+  if (G.tutStep === "wait") {
     const u = tutorialUnit();
-    if (u && !u.acted) { return "まだ敵に届かない。「ターン終了」を押そう。敵が近づいてきます"; }
+    if (u && !u.acted) { return "まだ敵に届かない。「待機」を押して、この場所で止まろう（決めないと元の場所へ戻ります）"; }
+    return "「ターン終了」を押そう。敵が近づいてきます";
+  }
+  if (G.tutStep === "end") {
     return "味方が全員動いた。「ターン終了」を押すと、敵のターンになります";
   }
   if (G.tutStep === "clear") { return "クリア！「次へ」でチュートリアル2へ"; }
@@ -1131,8 +1134,9 @@ function tutorialAllows(action, x, y) {
     const c = tutorialGuideCell();
     return (G.tutStep === "target" || G.tutStep === "confirm") && c !== null && c.x === x && c.y === y;
   }
-  if (action === "end") { return G.tutStep === "end"; }
-  return false;   // それ以外（技、待機、パラボラ、取り消しなど）はチュートリアルでは使わない
+  if (action === "wait") { return G.tutStep === "wait"; }
+  if (action === "end") { return G.tutStep === "end" || (G.tutStep === "wait" && allUnitsActed()); }   // 待機のあとのターン終了も受け付ける
+  return false;   // それ以外（技、パラボラ、取り消しなど）はチュートリアルでは使わない
 }
 
 // チュートリアル2で受け付ける操作
@@ -1672,6 +1676,19 @@ function tentativeMove(u, x, y, walkRoute) {
   } else {
     u.moved = true;
     G.menuOpen = true;   // 動いたらコマンドメニューを出す（まだ動き直せる）
+  }
+}
+
+// 待機か攻撃で決めていない移動を取り消して、このターンの最初の場所へ一瞬で戻す
+// keepId の味方（今選んでいる味方）だけは、動かしている途中なので戻さない。-1 なら全員が対象
+function revertUnconfirmedMoves(keepId) {
+  for (const u of G.units) {
+    if (!u.moveFrom || u.acted || u.id === keepId) { continue; }
+    u.x = u.moveFrom.x;
+    u.y = u.moveFrom.y;
+    u.moved = false;
+    u.moveFrom = null;
+    if (anim && anim.id === u.id) { anim = null; }   // 歩いている絵も止める
   }
 }
 
@@ -2704,6 +2721,7 @@ function endTurn() {
   if (!tutorialAllows("end", 0, 0)) { return; }
   G.selectedId = -1;
   G.mode = "none";
+  revertUnconfirmedMoves(-1);   // 待機も攻撃もしていない味方は、元の場所へ戻してから敵のターンにする
   // 敵のターン（1体ずつ順番に動く）
   startEnemyPhase();
 }
@@ -4606,6 +4624,8 @@ function showBanner(text, isEnemy) {
 
 // 画面全体を更新する
 function refreshUI() {
+  // 選択が外れた味方（取り消した、ほかの味方を選んだ）の、決めていない移動を元へ戻す
+  if (G.phase === "player") { revertUnconfirmedMoves(G.selectedId); }
   renderHud();
   renderTray();
   renderCommandMenu();
