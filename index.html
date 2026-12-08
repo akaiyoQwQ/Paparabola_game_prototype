@@ -337,6 +337,14 @@ const END_GLOW_PERIOD_MS = GUIDE_PULSE_MS;     // できることがないとき
 const GUIDE_TEXT_FONT = 16;                    // 指示の文字の大きさ（px）
 const GUIDE_LINE_WIDTH = 4;                    // 案内のマスの枠の太さ
 const GUIDE_MIN_ALPHA = 0.4;                   // 案内のマスの点滅で一番薄いときの濃さ（一番濃いときは1）
+// ステージの勝ち条件（STAGE_DEFS の winRule に書く）
+const WIN_RULE = {
+  annihilate: "annihilate",   // 敵を全滅させたら勝ち（増援なし。敵は最初から全員マップに置く。敵拠点は置かない）
+  base: "base",               // 敵拠点を壊したら勝ち
+  boss: "boss",               // 特定の敵（ボス）を倒したら勝ち（枠だけ。まだ作っていないので、ステージには使わない）
+};
+const FIRST_CLASH_ATTACK_REACH = 1;   // 通常攻撃が届く距離（となりのマス）
+const FIRST_CLASH_MAX_STEPS = BREAKER_MOVE + FIRST_CLASH_ATTACK_REACH;   // ステージ作りの決まり：砲手から一番近い敵までの歩数はこれ以下にする（1ターン目に必ずぶつかるように。検証で測る）
 const OFF_BOARD = { x: -99, y: -99 };          // 使わない拠点を置く盤面の外の位置
 
 // ----- チュートリアル2（パラボラ） -----
@@ -420,6 +428,7 @@ const KNOCKBACK_DIST_RATE = 0.18;     // のけぞる距離（マスに対する
 const KNOCKBACK_OUT_RATE = 0.25;      // のけぞりきるまでの時間（全体に対する割合。残りの時間で戻る）
 const KO_HOLD_MS = 300;               // 倒れた駒が、HPが0まで削れたあと、消え始めるまで残る時間
 const KO_GHOST_MS = HP_ANIM_HOLD_MS + HP_ANIM_DRAIN_MS + KO_HOLD_MS;   // 倒れた駒が見えたまま残る長さ（HPが削れる時間＋残る時間）
+const RESULT_HOLD_MS = Math.max(HP_ANIM_WAIT_MS, KO_GHOST_MS + KO_FADE_MS);   // 勝ち負けが決まってから結果の画面を出すまで待つ長さ（HPが削れきる時間と、倒れた駒が消えきる時間の長いほう）
 const FLASH_RADIUS_RATE = 0.45;     // 当たった光の大きさ（マスに対する比率）
 const FLASH_MAX_ALPHA = 0.8;        // 当たった光の最初の濃さ
 const KO_MAX_ALPHA = 0.7;           // 撃破の光の最初の濃さ
@@ -692,7 +701,7 @@ const MAP_UNIT_CHARS = { A: "breaker", G: "guard", S: "support" };
 //  enemyMax      : 盤面に同時にいられる敵の上限
 //  spawnTypes    : 湧く敵の種類の順番（最後まで行ったら最初に戻る。U:ユニット狙い P:パラボラ狙い）
 //  guided        : 手順どおりに操作させるステージか（チュートリアル1・2）
-//  clearOnAllEnemiesDown : 敵を全部倒したらクリアか（敵拠点のないステージ）
+//  winRule       : 勝ち条件（WIN_RULE のどれか）。負けはどのステージも「味方が全滅」か「自拠点が壊れる」
 //  （spawnInterval が 0 のステージは敵が湧かない）
 const STAGE_DEFS = {
   tutorial: {
@@ -700,14 +709,14 @@ const STAGE_DEFS = {
     shortName: "チュートリアル",
     tutorial: true,
     guided: true,
-    clearOnAllEnemiesDown: true,
+    winRule: WIN_RULE.annihilate,
   },
   tutorial2: {
     name: "チュートリアル2 パラボラ",
     shortName: "チュートリアル2",
     tutorial: false,
     guided: true,
-    clearOnAllEnemiesDown: true,
+    winRule: WIN_RULE.annihilate,
     map: TUTORIAL2_MAP,
     enemyBaseHp: BASE_HP,
     playerBaseHp: PLAYER_BASE_HP,
@@ -716,10 +725,72 @@ const STAGE_DEFS = {
     enemyMax: 1,
     spawnTypes: ["U"],
   },
+  a1: {
+    name: "全滅1 砲手ひとり",   // 11×5（砲手だけ。パラボラなし。近くに敵が1体、奥に2体。奥の2体は、1体目を倒すころに届く遠さ）
+    shortName: "全滅1",
+    tutorial: false,
+    winRule: WIN_RULE.annihilate,
+    map: [
+      "...........",
+      ".........u.",
+      ".HA..u.....",
+      ".........u.",
+      "...........",
+    ],
+    enemyBaseHp: BASE_HP,
+    playerBaseHp: 10,
+    parabolaMax: 0,
+    spawnInterval: 0,
+    enemyMax: 3,
+    spawnTypes: ["U"],
+  },
+  a2: {
+    name: "全滅2 仲間が増える",   // 11×7（砲手・盾役・薬師。パラボラなし。敵が上下から回りこむ）
+    shortName: "全滅2",
+    tutorial: false,
+    winRule: WIN_RULE.annihilate,
+    map: [
+      "...........",
+      ".......u...",
+      "..G.....p..",
+      ".HA..u.....",
+      "..S.....u..",
+      ".......u...",
+      "...........",
+    ],
+    enemyBaseHp: BASE_HP,
+    playerBaseHp: 10,
+    parabolaMax: 0,
+    spawnInterval: 0,
+    enemyMax: 5,
+    spawnTypes: ["U"],
+  },
+  a3: {
+    name: "全滅3 パラボラでためる",   // 13×7（3人＋パラボラ2個。壁の切れ目が戦場になる）
+    shortName: "全滅3",
+    tutorial: false,
+    winRule: WIN_RULE.annihilate,
+    map: [
+      ".............",
+      ".....#...u...",
+      "..G..#....p..",
+      ".HA...u...u..",
+      "..S..#....p..",
+      ".....#...u...",
+      ".............",
+    ],
+    enemyBaseHp: BASE_HP,
+    playerBaseHp: 10,
+    parabolaMax: 2,
+    spawnInterval: 0,
+    enemyMax: 6,
+    spawnTypes: ["U"],
+  },
   s1: {
     name: "ステージ1 はじめてのパラボラ",   // 12×7（左に自拠点、右に敵拠点。真ん中の壁で回り道）
     shortName: "ステージ1",
     tutorial: false,
+    winRule: WIN_RULE.base,
     map: [
       "............",
       "......#..u..",
@@ -740,6 +811,7 @@ const STAGE_DEFS = {
     name: "ステージ2 ためてビーム",   // 9×14（縦長。下に自拠点、上に敵拠点。壁の切れ目に並んだ敵を縦のビームで撃ち抜く）
     shortName: "ステージ2",
     tutorial: false,
+    winRule: WIN_RULE.base,
     map: [
       ".........",
       "...uBu...",
@@ -767,6 +839,7 @@ const STAGE_DEFS = {
     name: "ステージ3 守りながら攻める",   // 16×7（横長。道が3本。左に自拠点、右に敵拠点）
     shortName: "ステージ3",
     tutorial: false,
+    winRule: WIN_RULE.base,
     map: [
       "................",
       "................",
@@ -787,6 +860,7 @@ const STAGE_DEFS = {
     name: "本番ステージ（3体）",   // 14×9（左に自拠点、右に敵拠点）
     shortName: "本番",
     tutorial: false,
+    winRule: WIN_RULE.base,
     map: [
       "..............",
       ".........#....",
@@ -807,7 +881,7 @@ const STAGE_DEFS = {
   },
 };
 // 選択画面に並べる順番（クリアしたら「次へ」で次に進む）
-const STAGE_ORDER = ["tutorial", "tutorial2", "s1", "s2", "s3", "main"];
+const STAGE_ORDER = ["tutorial", "tutorial2", "a1", "a2", "a3", "s1", "s2", "s3", "main"];
 
 // =====================================================================
 // ゲームの状態
@@ -824,6 +898,8 @@ let hoverCell = null;   // カーソルが乗っているマス（範囲回復�
 let pointerIsMouse = false;   // 最後に動かしたのがマウスか（カーソルを乗せたときのルートの矢印は、マウスのときだけ出す）
 let unitDrag = null;    // 味方をドラッグしている間 { id, route:[{x,y}...]（元の位置から指の下まで）, px, py（指の位置。絵の上のpx） }
 let actionStandee = null;   // 攻撃の演出中に出し続ける立ち絵 { ally: 味方の駒かnull, enemy: 敵の駒かnull, allyActs: 味方が攻撃する側か, fireStart: 攻撃する側が動き出す時刻, fired: 動き出したか, shownSrc: 今出している味方の絵 }。nullならふだんどおり
+let resultHoldUntil = 0;      // この時刻までは、勝ち負けの画面を出さない（最後の一撃の演出を見せるため）
+let resultWaiting = false;    // 勝ち負けの画面を出すのを待っているか（待ち終わったら loop が画面を更新する）
 let runToken = 0;
 let rangeEnemyId = -1;        // クリックして範囲を出している敵のid（-1は出していない）
 let pendingTarget = null;     // 予測の相手のマス（届く敵を先にクリックしてコマンドを押したとき。右の立ち絵に出す敵を探すのに使う）
@@ -877,6 +953,9 @@ function newGame(stage) {
   zoom = zoomStart();         // 始まりは、マップが画面に収まる一番大きい倍率
   centerCamOnFirstAlly(false);   // 始まりは、最初に動く味方を映す
   addLog("ターン1 開始");
+  if (!isGuided()) {
+    addLog("目的：" + objectiveText());
+  }
   // 手順どおりに操作させるステージ（チュートリアル2）は、最初の手順を決める
   if (isGuided()) {
     tutorialNextRound();
@@ -931,6 +1010,8 @@ function loadStageMap(def) {
 
 // 前のゲームの演出や入力の途中状態を捨てる
 function resetTransient() {
+  resultHoldUntil = 0;      // 前のゲームの「結果の画面を待つ」は捨てる
+  resultWaiting = false;
   rangeEnemyId = -1;
   fx = [];
   busyUntil = 0;
@@ -1800,17 +1881,24 @@ function cleanup() {
       addLog(ROLE_DEFS[u.role].name + "が倒れた");
     }
   }
-  if (G.base.hp <= 0) {
+  // 勝ち条件はステージごとにちがう（winRule）
+  if (G.def.winRule === WIN_RULE.base && G.base.hp <= 0) {
     G.base.hp = 0;
     G.phase = "win";
+    holdResult();
     addLog("拠点を破壊した。勝利");
     return;
   }
-  // チュートリアルは敵を全部倒したらクリア
-  if (G.def.clearOnAllEnemiesDown && G.enemies.length === 0) {
+  if (G.def.winRule === WIN_RULE.annihilate && G.enemies.length === 0) {
     G.phase = "win";
-    G.tutStep = "clear";
-    addLog("チュートリアルクリア");
+    holdResult();
+    if (isGuided()) {
+      // チュートリアルは、クリアの手順に進める
+      G.tutStep = "clear";
+      addLog("チュートリアルクリア");
+    } else {
+      addLog("敵を全滅させた。勝利");
+    }
     return;
   }
   let alive = 0;
@@ -1819,14 +1907,22 @@ function cleanup() {
   }
   if (alive === 0) {
     G.phase = "lose";
+    holdResult();
     addLog("味方が全滅した。敗北");
     return;
   }
   if (G.playerBase.hp <= 0) {
     G.playerBase.hp = 0;
     G.phase = "lose";
+    holdResult();
     addLog("味方の拠点が壊された。敗北");
   }
+}
+
+// 勝ち負けが決まったとき、最後の一撃の演出（HPが削れる・倒れた駒が消える）が終わるまで、結果の画面を出すのを待たせる
+function holdResult() {
+  resultHoldUntil = nowMs() + RESULT_HOLD_MS;
+  resultWaiting = true;
 }
 
 // 倒れた駒の撃破エフェクト。倒れた駒の絵と、0まで削れるHPバーを KO_GHOST_MS の間その場に残し、そのあと光って消える
@@ -4283,6 +4379,9 @@ function renderHud() {
   if (!G.def.tutorial && G.def.spawnInterval > 0) {
     const next = Math.ceil(G.turn / G.def.spawnInterval) * G.def.spawnInterval;
     $("hudSpawn").textContent = "湧き あと" + (next - G.turn + 1);
+  } else if (!isGuided() && G.def.winRule === WIN_RULE.annihilate) {
+    // 全滅が目的のステージは、湧きの代わりに敵の残りを出す
+    $("hudSpawn").textContent = "目的 全滅　敵 のこり" + G.enemies.length;
   } else {
     $("hudSpawn").textContent = "";
   }
@@ -4765,7 +4864,7 @@ function renderActionButtons() {
 // ----- 勝敗・クリアの画面 -----
 function renderResult() {
   const ov = $("resultOverlay");
-  if ((G.phase !== "win" && G.phase !== "lose") || isBusy()) {
+  if ((G.phase !== "win" && G.phase !== "lose") || isBusy() || nowMs() < resultHoldUntil) {
     ov.style.display = "none";
     return;
   }
@@ -5239,10 +5338,21 @@ function refreshUIIfReady() {
   }
 }
 
-// 遊び方の文（数値は定数から作る）
+// 今のステージの目的の文（勝ち条件 winRule で決まる）
+function objectiveText() {
+  if (G && G.def.winRule === WIN_RULE.annihilate) {
+    return "敵を全滅させる";
+  }
+  if (G && G.def.winRule === WIN_RULE.boss) {
+    return "ボスを倒す";
+  }
+  return "敵拠点を壊す";
+}
+
+// 遊び方の文（数値は定数から作る。目的はステージごとにちがうので、ステージを始めるたびに作り直す）
 function buildHelpText() {
   $("helpText").innerHTML =
-    "目的：右上の敵拠点を壊す。味方が全滅するか、左下の自拠点が壊されたら負け。<br>" +
+    "目的：" + objectiveText() + "。味方が全滅するか、自拠点が壊されたら負け。<br>" +
     "味方をタップして選び、青いマスをタップして動かす。行動を選ぶまでは何度でも動き直せる。<br>" +
     "動かずに行動したいときは、選んだ駒をもう一度タップ。<br>" +
     "攻撃や技は、相手を1回タップで戦闘予測、もう一度タップで決定。<br>" +
@@ -5264,6 +5374,11 @@ function loop() {
   // （スマホは読み込み直後に大きさが変わっても resize が来ないことがあるため、毎フレーム見る）
   if (window.innerWidth !== layoutSize.w || window.innerHeight !== layoutSize.h) {
     applyLayout();
+    refreshUIIfReady();
+  }
+  // 勝ち負けの画面を待たせていたら、待ち終わったところで画面を更新して出す
+  if (resultWaiting && nowMs() >= resultHoldUntil && !isBusy()) {
+    resultWaiting = false;
     refreshUIIfReady();
   }
   edgeScroll();
@@ -5540,6 +5655,7 @@ function startStage(stage) {
   $("startOverlay").style.display = "none";
   $("resultOverlay").style.display = "none";
   newGame(stage);
+  buildHelpText();   // 目的の文をこのステージのものにする
   applyLayout();   // ステージによって置き場の段があるかが変わる
   showBanner("味方のターン", false);
   refreshUI();
