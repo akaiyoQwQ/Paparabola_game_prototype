@@ -247,6 +247,11 @@ const GUARD_MOVE = 2;        // 移動力
 const GUARD_ATK = 1;         // 通常攻撃の威力
 const PUSH_DISTANCE = 1;     // 小技「押し返し」で押すマス数
 const PUSH_DAMAGE = 1;       // 小技「押し返し」の威力
+const GUARD_SMALL_IS_CHARGE = true;   // 盾役の小技を「突進」にするか（false にすると、前の「押し返し」に戻る）
+const GUARD_CHARGE_DISTANCE = 2;     // 小技「突進」で進むマス数
+const GUARD_CHARGE_KNOCKBACK = 2;    // 小技「突進」で、道中の敵が吹き飛ぶマス数（突進と同じ向き）
+const GUARD_CHARGE_DAMAGE = 1;       // 小技「突進」で吹き飛ばした敵へのダメージ
+const GUARD_CHARGE_BUMP_DAMAGE = 1;  // 吹き飛んだ敵が、飛びきる前に壁・ほかの駒・盤面の端にぶつかったときの追加ダメージ
 const BLAST_RADIUS = 1;      // 大技「吹き飛ばし」の範囲（周囲何マスか）
 const BLAST_DAMAGE = 2;      // 大技「吹き飛ばし」の威力
 const BLAST_KNOCKBACK = 1;   // 大技「吹き飛ばし」で押すマス数
@@ -343,6 +348,7 @@ const WIN_RULE = {
   base: "base",               // 敵拠点を壊したら勝ち
   boss: "boss",               // 特定の敵（ボス）を倒したら勝ち（枠だけ。まだ作っていないので、ステージには使わない）
 };
+const SKILL_READY_HINT_TEXT = "ゲージがたまった！コマンドの小技「ビビーム」が撃てる（直線2マスを貫通）";   // 技が撃てるようになったときの案内（skillHint のステージで出す）
 const FIRST_CLASH_ATTACK_REACH = 1;   // 通常攻撃が届く距離（となりのマス）
 const FIRST_CLASH_MAX_STEPS = BREAKER_MOVE + FIRST_CLASH_ATTACK_REACH;   // ステージ作りの決まり：砲手から一番近い敵までの歩数はこれ以下にする（1ターン目に必ずぶつかるように。検証で測る）
 const OFF_BOARD = { x: -99, y: -99 };          // 使わない拠点を置く盤面の外の位置
@@ -397,6 +403,7 @@ const BEAM_WIDTH_RATE = 0.5;        // ビームの太さ（マスに対する�
 const CHARGE_PARTICLE_COUNT = 10;   // ためのときに集まる光の粒の数
 const CHARGE_RADIUS_RATE = 1.2;     // 光の粒が集まり始める距離（マスに対する比率）
 const PUSH_SLIDE_MS = 150;          // 押された敵が滑る時間
+const GUARD_CHARGE_MS = 220;        // 突進で、盾役が進み、敵が吹き飛ぶ動きの長さ
 const PUSH_ARC_MS = 250;            // 押し返しの衝撃の弧が消える時間
 const BLAST_RING_MS = 350;          // 吹き飛ばしの輪が広がる時間
 const HEAL_PARTICLE_MS = 600;       // 回復の粒が立ちのぼる時間
@@ -667,9 +674,14 @@ const DIRS = [
 ];
 
 // 味方の役ごとの設定。共通の処理はこの表を見て動く（役ごとに同じ処理を書かない）
+// 盾役の小技の名前（突進か押し返しかで変わる）
+let guardSmallName = "押し返し";
+if (GUARD_SMALL_IS_CHARGE) {
+  guardSmallName = "突進";
+}
 const ROLE_DEFS = {
   breaker: { name: "砲手", label: "砲", color: "#5ec46a", hp: BREAKER_HP, move: BREAKER_MOVE, atk: BREAKER_ATK, smallName: "ビビーム", bigName: "ビビビーム" },
-  guard:   { name: "盾役", label: "盾", color: "#4aa0e0", hp: GUARD_HP,   move: GUARD_MOVE,   atk: GUARD_ATK,   smallName: "押し返し", bigName: "吹き飛ばし" },
+  guard:   { name: "盾役", label: "盾", color: "#4aa0e0", hp: GUARD_HP,   move: GUARD_MOVE,   atk: GUARD_ATK,   smallName: guardSmallName, bigName: "吹き飛ばし" },
   support: { name: "薬師", label: "薬", color: "#e86a9a", hp: SUPPORT_HP, move: SUPPORT_MOVE, atk: SUPPORT_ATK, smallName: "回復", bigName: "範囲回復" },
 };
 const ROLE_ORDER = ["breaker", "guard", "support"];
@@ -701,6 +713,7 @@ const MAP_UNIT_CHARS = { A: "breaker", G: "guard", S: "support" };
 //  enemyMax      : 盤面に同時にいられる敵の上限
 //  spawnTypes    : 湧く敵の種類の順番（最後まで行ったら最初に戻る。U:ユニット狙い P:パラボラ狙い）
 //  guided        : 手順どおりに操作させるステージか（チュートリアル1・2）
+//  skillHint     : 小技のゲージがたまったときに、技が撃てる案内を出すか（技を初めて使うステージに付ける）
 //  winRule       : 勝ち条件（WIN_RULE のどれか）。負けはどのステージも「味方が全滅」か「自拠点が壊れる」
 //  （spawnInterval が 0 のステージは敵が湧かない）
 const STAGE_DEFS = {
@@ -712,8 +725,8 @@ const STAGE_DEFS = {
     winRule: WIN_RULE.annihilate,
   },
   tutorial2: {
-    name: "チュートリアル2 パラボラ",
-    shortName: "チュートリアル2",
+    name: "パラボラの練習",   // 全滅2のあと、全滅3の前に出す（前の名前は「チュートリアル2」）
+    shortName: "パラボラの練習",
     tutorial: false,
     guided: true,
     winRule: WIN_RULE.annihilate,
@@ -729,6 +742,7 @@ const STAGE_DEFS = {
     name: "全滅1 砲手ひとり",   // 11×5（砲手だけ。パラボラなし。近くに敵が1体、奥に2体。奥の2体は、1体目を倒すころに届く遠さ）
     shortName: "全滅1",
     tutorial: false,
+    skillHint: true,
     winRule: WIN_RULE.annihilate,
     map: [
       "...........",
@@ -745,7 +759,7 @@ const STAGE_DEFS = {
     spawnTypes: ["U"],
   },
   a2: {
-    name: "全滅2 仲間が増える",   // 11×7（砲手・盾役・薬師。パラボラなし。敵が上下から回りこむ）
+    name: "全滅2 盾役が加わる",   // 11×7（砲手・盾役。パラボラなし。敵が上下から回りこむ）
     shortName: "全滅2",
     tutorial: false,
     winRule: WIN_RULE.annihilate,
@@ -754,7 +768,7 @@ const STAGE_DEFS = {
       ".......u...",
       "..G.....p..",
       ".HA..u.....",
-      "..S.....u..",
+      "........u..",
       ".......u...",
       "...........",
     ],
@@ -766,7 +780,7 @@ const STAGE_DEFS = {
     spawnTypes: ["U"],
   },
   a3: {
-    name: "全滅3 パラボラでためる",   // 13×7（3人＋パラボラ2個。壁の切れ目が戦場になる）
+    name: "全滅3 パラボラでためる",   // 13×7（砲手・盾役＋パラボラ2個。壁の切れ目が戦場になる）
     shortName: "全滅3",
     tutorial: false,
     winRule: WIN_RULE.annihilate,
@@ -775,7 +789,7 @@ const STAGE_DEFS = {
       ".....#...u...",
       "..G..#....p..",
       ".HA...u...u..",
-      "..S..#....p..",
+      ".....#....p..",
       ".....#...u...",
       ".............",
     ],
@@ -882,7 +896,9 @@ const STAGE_DEFS = {
 };
 // 選択画面に並べる順番（クリアしたら「次へ」で次に進む）
 // 敵拠点を壊すステージ（s1・s2・s3・main）は、定義は残したまま、ここから外してある（「敵城破壊」のステージを作るときに使う）
-const STAGE_ORDER = ["tutorial", "tutorial2", "a1", "a2", "a3"];
+// 伝える順番：砲手（tutorial・a1）→ 盾役が加わる（a2）→ パラボラ（tutorial2・a3）
+// 薬師（回復の役）は、どのステージにも置いていない（定義と絵は残してある）
+const STAGE_ORDER = ["tutorial", "a1", "a2", "tutorial2", "a3"];
 
 // =====================================================================
 // ゲームの状態
@@ -1057,6 +1073,12 @@ function clearGuideText() {
     return "クリア！";
   }
   return "クリア！「次へ」で" + STAGE_DEFS[next].shortName + "へ";
+}
+
+// パラボラを使うステージか（チュートリアル1と、置ける数が0のステージは使わない。置き場や説明を出さない）
+function stageUsesParabola() {
+  if (G.def.tutorial) { return false; }
+  return G.def.parabolaMax > 0;
 }
 
 // 手順どおりに操作させるステージか（チュートリアル1・2）
@@ -1472,6 +1494,84 @@ function diamondCells(cx, cy, distance) {
   return list;
 }
 
+// 盾役の小技「突進」の結果を計算する（盤面は変えない）。(dx,dy) は突進の向き
+// 返すのは { dest: 盾役が止まるマス, steps: 進むマス数, throws: [{ enemy, fromX, fromY, toX, toY, moved, bumped, damage, killed }] }
+//  ・道（盾役の前 GUARD_CHARGE_DISTANCE マス。壁・味方・パラボラ・拠点・盤面の端の手前まで）にいる敵を、同じ向きに GUARD_CHARGE_KNOCKBACK マス吹き飛ばす
+//  ・奥の敵から先に飛ばす。飛びきる前に何かにぶつかった敵は、追加ダメージを受ける
+//  ・盾役は、空いたマスを進めるところまで進む（倒れる敵のマスは空いたものとして進む）
+function chargePlan(u, dx, dy) {
+  const plan = { dest: { x: u.x, y: u.y }, steps: 0, throws: [] };
+  if (dx === 0 && dy === 0) { return plan; }
+  // 道のマスと、その上の敵を集める
+  const path = [];
+  for (let st = 1; st <= GUARD_CHARGE_DISTANCE; st++) {
+    const x = u.x + dx * st;
+    const y = u.y + dy * st;
+    if (!inBoard(x, y)) { break; }
+    if (wallAt(x, y) || unitAt(x, y) || parabolaAt(x, y) || isBaseAt(x, y) || isPlayerBaseAt(x, y)) { break; }
+    path.push({ x: x, y: y });
+  }
+  // 計算の中だけで使う、敵の位置（id → マス）。飛ばした結果をここに書いていく
+  const pos = new Map();
+  for (const e of G.enemies) {
+    if (e.hp > 0) { pos.set(e.id, { x: e.x, y: e.y }); }
+  }
+  // 計算の中の位置で、そのマスに敵がいるか（skipId の敵は数えない）
+  function simEnemyAt(x, y, skipId) {
+    for (const e of G.enemies) {
+      if (e.hp <= 0 || e.id === skipId) { continue; }
+      const q = pos.get(e.id);
+      if (q.x === x && q.y === y) { return e; }
+    }
+    return null;
+  }
+  // 奥のマスから順に、敵を飛ばす
+  for (let i = path.length - 1; i >= 0; i--) {
+    const e = enemyAt(path[i].x, path[i].y);
+    if (!e) { continue; }
+    let cx = e.x;
+    let cy = e.y;
+    let moved = 0;
+    for (let k = 0; k < GUARD_CHARGE_KNOCKBACK; k++) {
+      const nx = cx + dx;
+      const ny = cy + dy;
+      if (!inBoard(nx, ny)) { break; }
+      if (wallAt(nx, ny) || unitAt(nx, ny) || parabolaAt(nx, ny) || isBaseAt(nx, ny) || isPlayerBaseAt(nx, ny)) { break; }
+      if (simEnemyAt(nx, ny, e.id)) { break; }
+      cx = nx;
+      cy = ny;
+      moved++;
+    }
+    pos.set(e.id, { x: cx, y: cy });
+    const bumped = moved < GUARD_CHARGE_KNOCKBACK;
+    let damage = GUARD_CHARGE_DAMAGE;
+    if (bumped) { damage += GUARD_CHARGE_BUMP_DAMAGE; }
+    plan.throws.push({ enemy: e, fromX: e.x, fromY: e.y, toX: cx, toY: cy, moved: moved, bumped: bumped, damage: damage, killed: e.hp - damage <= 0 });
+  }
+  // 倒れる敵は、その場で倒れる（飛ばさない）ので、盾役の道をふさがない
+  const killedIds = new Set();
+  for (const t of plan.throws) {
+    if (t.killed) {
+      killedIds.add(t.enemy.id);
+      t.toX = t.fromX;
+      t.toY = t.fromY;
+    }
+  }
+  // 盾役は、空いているマスを順に進む
+  for (const c of path) {
+    const blocker = simEnemyAt(c.x, c.y, -1);
+    if (blocker && !killedIds.has(blocker.id)) { break; }
+    plan.dest = { x: c.x, y: c.y };
+    plan.steps++;
+  }
+  return plan;
+}
+// 突進で、その向きに使う意味があるか（1マスでも進めるか、敵を1体でも飛ばせる）
+function chargeUseful(u, dx, dy) {
+  const plan = chargePlan(u, dx, dy);
+  return plan.steps > 0 || plan.throws.length > 0;
+}
+
 // 一覧のうち、敵か拠点がいるマスだけ
 function hostileCellsIn(list) {
   return list.filter(function (c) { return isHostileAt(c.x, c.y); });
@@ -1490,6 +1590,13 @@ function skillInfo(u, mode) {
       // 向きのマスならどこを押してもその向きに撃つ（範囲の中は全部貫通）
       info.range = lineCells(u, BIBEAM_RANGE);
       info.targets = hostileCellsIn(info.range);
+      info.clickable = info.range;
+    } else if (u.role === "guard" && GUARD_SMALL_IS_CHARGE) {
+      // 突進：上下左右の道のマス（使う意味のある向きだけ）。向きのマスならどこを押してもその向きに突進する
+      info.range = lineCells(u, GUARD_CHARGE_DISTANCE).filter(function (c) {
+        return chargeUseful(u, Math.sign(c.x - u.x), Math.sign(c.y - u.y));
+      });
+      info.targets = info.range.filter(function (c) { return enemyAt(c.x, c.y); });
       info.clickable = info.range;
     } else if (u.role === "guard") {
       info.range = adjacentCells(u);
@@ -2049,6 +2156,12 @@ function skillHits(u, mode, x, y) {
         if (wallAt(u.x + dx * st, u.y + dy * st)) { break; }
         addHostile(u.x + dx * st, u.y + dy * st, BIBEAM_DAMAGE, null);
       }
+    } else if (u.role === "guard" && GUARD_SMALL_IS_CHARGE) {
+      // 突進：道中の敵を吹き飛ばす。fly は飛ぶ先 { toX, toY, moved: 飛ぶマス数, bumped: ぶつかるか }
+      const plan = chargePlan(u, Math.sign(x - u.x), Math.sign(y - u.y));
+      for (const t of plan.throws) {
+        hits.push({ x: t.fromX, y: t.fromY, amount: t.damage, heal: false, push: null, fly: { toX: t.toX, toY: t.toY, moved: t.moved, bumped: t.bumped } });
+      }
     } else if (u.role === "guard") {
       if (enemyAt(x, y)) {
         hits.push({ x: x, y: y, amount: PUSH_DAMAGE, heal: false, push: { dx: Math.sign(x - u.x), dy: Math.sign(y - u.y), dist: PUSH_DISTANCE } });
@@ -2299,6 +2412,10 @@ function playSkillLead(u, mode, x, y) {
     // 砲手の通常攻撃もビーム（ルールは隣の敵1体のまま）。踏み込まず、撃った瞬間に当たる
     return { impactMs: 0, totalMs: Math.max(ATTACK_BEAM_FIRE_MS, HIT_FLASH_MS) };
   }
+  if (mode === "small" && u.role === "guard" && GUARD_SMALL_IS_CHARGE) {
+    // 突進は、盾役そのものが進む（踏み込みの演出は出さない）。動き出した瞬間に当たる
+    return { impactMs: 0, totalMs: GUARD_CHARGE_MS };
+  }
   // 通常攻撃・押し返しは踏み込んでから当たる
   addFx("lunge", LUNGE_MS, { pieceKind: "unit", id: u.id, dx: dx, dy: dy });
   let after = HIT_FLASH_MS;
@@ -2310,6 +2427,12 @@ function playSkillLead(u, mode, x, y) {
 function applySkillHits(u, mode, x, y, hits, refs) {
   const dx = Math.sign(x - u.x);
   const dy = Math.sign(y - u.y);
+  // 突進：盤面を変える前に、盾役の止まるマスを計算しておく（予測と同じ計算）
+  const isCharge = mode === "small" && u.role === "guard" && GUARD_SMALL_IS_CHARGE;
+  let charge = null;
+  if (isCharge) {
+    charge = chargePlan(u, dx, dy);
+  }
   // 技ごとの当たった後の演出
   if (mode === "big" && u.role === "breaker") {
     addFx("beam", BEAM_FIRE_MS + BEAM_FADE_MS, { x: u.x, y: u.y, dx: dx, dy: dy, cells: skillEffectCells(u, mode, x, y).length, blocked: beamBlocked(u, dx, dy) });
@@ -2327,6 +2450,13 @@ function applySkillHits(u, mode, x, y, hits, refs) {
   } else if (mode === "attack" && u.role === "breaker") {
     // 隣のマスの奥のふちまでの、短くて細いビーム
     addFx("beam", ATTACK_BEAM_FIRE_MS, { x: u.x, y: u.y, dx: dx, dy: dy, cells: 1, blocked: true, widthRate: ATTACK_BEAM_LINE_RATE });
+  } else if (isCharge) {
+    // ぶつかった敵がいたら、画面を揺らす
+    let anyBump = false;
+    for (const h of hits) {
+      if (h.fly && h.fly.bumped) { anyBump = true; }
+    }
+    if (anyBump) { addFx("shake", SHAKE_MS, {}); }
   } else if (mode === "small" && u.role === "guard") {
     addFx("arc", PUSH_ARC_MS, { x: x, y: y, dx: dx, dy: dy });
   } else if (mode === "small" && u.role === "support") {
@@ -2350,17 +2480,38 @@ function applySkillHits(u, mode, x, y, hits, refs) {
     ref.hp = hpAfter(ref, hits[i]);
     addHitFx(ref.x, ref.y, Math.abs(ref.hp - before), hits[i].heal);
     // ダメージで、押し出されないときは、その場でのけぞる（押し出しは滑る演出があるので重ねない）
-    if (!hits[i].heal && !hits[i].push && ref.hp > 0) {
+    if (!hits[i].heal && !hits[i].push && !hits[i].fly && ref.hp > 0) {
       addKnockFx(ref, u.x, u.y);
+    }
+    // 突進で吹き飛ぶ敵：飛ぶ先へ移して、滑る絵を出す（動けなかった敵は、その場でのけぞる）
+    if (hits[i].fly && ref.type && ref.hp > 0) {
+      const flyFromX = ref.x;
+      const flyFromY = ref.y;
+      ref.x = hits[i].fly.toX;
+      ref.y = hits[i].fly.toY;
+      if (ref.x !== flyFromX || ref.y !== flyFromY) {
+        addFx("slide", GUARD_CHARGE_MS, { pieceKind: "enemy", id: ref.id, fromX: flyFromX, fromY: flyFromY });
+      } else {
+        addKnockFx(ref, u.x, u.y);
+      }
     }
     if (hits[i].push && ref.type && ref.hp > 0) {
       const fromX = ref.x;
       const fromY = ref.y;
       pushEnemy(ref, hits[i].push.dx, hits[i].push.dy, hits[i].push.dist);
       if (ref.x !== fromX || ref.y !== fromY) {
-        addFx("slide", PUSH_SLIDE_MS, { id: ref.id, fromX: fromX, fromY: fromY });
+        addFx("slide", PUSH_SLIDE_MS, { pieceKind: "enemy", id: ref.id, fromX: fromX, fromY: fromY });
       }
     }
+  }
+  // 突進：盾役を止まるマスへ移して、滑る絵を出す
+  if (charge && (charge.dest.x !== u.x || charge.dest.y !== u.y)) {
+    const guardFromX = u.x;
+    const guardFromY = u.y;
+    u.x = charge.dest.x;
+    u.y = charge.dest.y;
+    u.moveFrom = null;   // 突進で動いた先は、移動のやり直しの対象にしない
+    addFx("slide", GUARD_CHARGE_MS, { pieceKind: "unit", id: u.id, fromX: guardFromX, fromY: guardFromY });
   }
 }
 
@@ -2375,9 +2526,14 @@ function currentForecast() {
   for (const h of hits) {
     const ref = skillRefAt(h);
     if (!ref) { continue; }
-    rows.push({ x: h.x, y: h.y, ref: ref, name: nameOf(ref), before: ref.hp, after: hpAfter(ref, h), max: maxHpOf(ref), heal: h.heal, amount: h.amount, push: h.push });
+    rows.push({ x: h.x, y: h.y, ref: ref, name: nameOf(ref), before: ref.hp, after: hpAfter(ref, h), max: maxHpOf(ref), heal: h.heal, amount: h.amount, push: h.push, fly: h.fly });
   }
-  return { unit: u, mode: G.mode, rows: rows, cost: skillCost(G.mode), x: pending.x, y: pending.y };
+  // 突進のときは、盾役の止まるマスも入れる（盤面の矢印と、予測の欄に出す）
+  let charge = null;
+  if (G.mode === "small" && u.role === "guard" && GUARD_SMALL_IS_CHARGE) {
+    charge = chargePlan(u, Math.sign(pending.x - u.x), Math.sign(pending.y - u.y));
+  }
+  return { unit: u, mode: G.mode, rows: rows, cost: skillCost(G.mode), x: pending.x, y: pending.y, charge: charge };
 }
 
 function doWait(u) {
@@ -3381,7 +3537,7 @@ function fxOffset(pieceKind, piece, c) {
       cx += f.dx * d * CELL_SIZE * KNOCKBACK_DIST_RATE;
       cy += f.dy * d * CELL_SIZE * KNOCKBACK_DIST_RATE;
     }
-    if (f.kind === "slide" && pieceKind === "enemy" && f.id === piece.id) {
+    if (f.kind === "slide" && f.pieceKind === pieceKind && f.id === piece.id) {
       // 元の位置から今の位置へ滑る
       const from = cellCenter(f.fromX, f.fromY);
       cx = from.cx + (c.cx - from.cx) * t;
@@ -3406,6 +3562,18 @@ function drawForecastBars() {
   ctx.strokeStyle = COLORS.pendingFrame;
   ctx.lineWidth = PENDING_LINE_WIDTH;
   ctx.strokeRect(fc.x * CELL_SIZE + PENDING_LINE_WIDTH / 2, fc.y * CELL_SIZE + PENDING_LINE_WIDTH / 2, CELL_SIZE - PENDING_LINE_WIDTH, CELL_SIZE - PENDING_LINE_WIDTH);
+  // 突進の予測：盾役の進む先と、敵の飛ぶ先を矢印で出す（移動の矢印と同じ絵）
+  if (fc.charge) {
+    if (fc.charge.steps > 0) {
+      drawRouteArrow([{ x: fc.unit.x, y: fc.unit.y }, fc.charge.dest]);
+      drawMoveGoal([{ x: fc.unit.x, y: fc.unit.y }, fc.charge.dest]);
+    }
+    for (const t of fc.charge.throws) {
+      if (t.toX !== t.fromX || t.toY !== t.fromY) {
+        drawRouteArrow([{ x: t.fromX, y: t.fromY }, { x: t.toX, y: t.toY }]);
+      }
+    }
+  }
 }
 
 
@@ -4361,6 +4529,9 @@ function skillDescription(u, mode) {
     return "向いた方向の壁か端まで貫通 威力" + BEAM_DAMAGE;
   }
   if (u.role === "guard") {
+    if (mode === "small" && GUARD_SMALL_IS_CHARGE) {
+      return GUARD_CHARGE_DISTANCE + "マス突進 道中の敵を" + GUARD_CHARGE_KNOCKBACK + "マス吹き飛ばす 威力" + GUARD_CHARGE_DAMAGE + "（ぶつかると+" + GUARD_CHARGE_BUMP_DAMAGE + "）";
+    }
     if (mode === "small") { return "隣の敵を" + PUSH_DISTANCE + "マス押す 威力" + PUSH_DAMAGE; }
     return "周囲" + BLAST_RADIUS + "マスを吹き飛ばす 威力" + BLAST_DAMAGE;
   }
@@ -4381,8 +4552,11 @@ function renderHud() {
     phase.textContent = "味方のターン";
     phase.style.background = COLORS.forecastAlly;
   }
-  if (!G.def.tutorial) {
+  if (stageUsesParabola()) {
     $("chargeText").textContent = "チャージ 毎ターン 自拠点 全員+" + PLAYER_BASE_CHARGE_PER_TURN + " / パラボラ" + G.parabolas.length + "個（" + PARABOLA_SUPPLY_RANGE + "マス以内+" + PARABOLA_CHARGE_PER_TURN + "ずつ）";
+  } else if (!G.def.tutorial) {
+    // パラボラを使わないステージは、自拠点の分だけ出す
+    $("chargeText").textContent = "チャージ 毎ターン 自拠点 全員+" + PLAYER_BASE_CHARGE_PER_TURN;
   } else {
     $("chargeText").textContent = "";
   }
@@ -4811,7 +4985,7 @@ function renderEnemyInfo() {
 // 持っている数（同時に置ける上限 − 盤面にある数）だけアイコンを並べる
 function renderTray() {
   const tray = $("tray");
-  if (G.def.tutorial) {
+  if (!stageUsesParabola()) {
     tray.style.display = "none";
     return;
   }
@@ -4898,10 +5072,22 @@ function renderResult() {
 }
 
 // ----- チュートリアルの指示文 -----
+// 技が撃てる案内を出すか：案内を出すステージで、まだ行動していない味方に、小技のゲージがたまっているとき
+function skillHintVisible() {
+  if (G.def.skillHint !== true || G.phase !== "player") { return false; }
+  for (const u of G.units) {
+    if (u.hp > 0 && !u.acted && u.gauge >= SMALL_SKILL_COST) { return true; }
+  }
+  return false;
+}
 function renderGuide() {
   const guide = $("guide");
   if (isGuided() && !isBusy() && tutorialText() !== "" && G.phase === "player") {
     guide.textContent = tutorialText();
+    guide.style.fontSize = GUIDE_TEXT_FONT + "px";
+    guide.style.display = "block";
+  } else if (!isGuided() && !isBusy() && skillHintVisible()) {
+    guide.textContent = SKILL_READY_HINT_TEXT;
     guide.style.fontSize = GUIDE_TEXT_FONT + "px";
     guide.style.display = "block";
   } else {
@@ -5137,10 +5323,26 @@ function renderForecast() {
   } else {
     left += 'ゲージ ' + u.gauge + '（使わない）';
   }
+  if (fc.charge) {
+    left += '<br>' + fc.charge.steps + 'マス突進';
+  }
   // 右：相手
   let right = "";
   const multi = fc.mode === "big";   // 大技は複数に当たる技
-  if (fc.rows.length === 0) {
+  if (fc.charge && fc.rows.length > 0) {
+    // 突進：飛ばす敵を1体ずつ並べる（ダメージ・HP・飛ぶマス数・ぶつかるか）
+    for (const r of fc.rows) {
+      right += '<div class="name">' + r.name + '　-' + r.amount + '</div>';
+      right += 'HP ' + r.before + ' → ' + Math.max(0, r.after);
+      if (r.after <= 0) {
+        right += '　<span class="ko">撃破</span>';
+      } else if (r.fly.bumped) {
+        right += '<div>' + r.fly.moved + 'マス飛んでぶつかる（+' + GUARD_CHARGE_BUMP_DAMAGE + '）</div>';
+      } else {
+        right += '<div>' + r.fly.moved + 'マス吹き飛ばす</div>';
+      }
+    }
+  } else if (fc.rows.length === 0) {
     right = '<div class="name">当たる相手なし</div>';
   } else if (!multi) {
     const r = fc.rows[0];
