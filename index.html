@@ -431,8 +431,31 @@ const HEAL_PARTICLE_MS = 600;       // 回復の粒が立ちのぼる時間
 const HEAL_PARTICLE_COUNT = 8;      // 回復の粒の数
 const HEAL_RISE_RATE = 0.6;         // 回復の粒がのぼる高さ（マスに対する比率）
 const KO_FADE_MS = 300;             // 撃破で消える時間
-const SHAKE_MS = 250;               // 画面揺れの時間（大技だけ）
-const SHAKE_PX = 6;                 // 画面揺れの強さ（px）
+const SHAKE_MS = 250;               // 画面揺れの時間
+const SHAKE_PX = 10;                // 大技の画面揺れの強さ（px）
+const SHAKE_SMALL_PX = 6;           // 小技の画面揺れの強さ（px）
+const SHAKE_ATTACK_PX = 4;          // 通常攻撃（味方・敵）の画面揺れの強さ（px）
+const SHAKE_CHASE_PX = 3;           // 追撃の1発の画面揺れの強さ（px）
+const SHAKE_KO_PX = 12;             // 撃破の瞬間の画面揺れの強さ（px）
+// 命中の衝撃波と火花（ダメージが大きいほど大きくする）
+const IMPACT_RING_MS = 320;             // 衝撃波の輪が広がりきるまでの時間
+const IMPACT_RING_START_RATE = 0.3;     // 輪の最初の半径（1マスに対する割合。時間が止まっている間もこの大きさで見える）
+const IMPACT_RING_SIZE_RATE = 0.85;     // 輪が広がりきったときの半径（ダメージ1のとき。1マスに対する割合）
+const IMPACT_RING_WIDTH_RATE = 0.10;    // 輪の線の太さ（最初。1マスに対する割合。広がるほど細くなる）
+const IMPACT_SPARK_MS = 380;            // 火花が飛んで消えるまでの時間
+const IMPACT_SPARK_COUNT = 8;           // 火花の数（ダメージ1のとき）
+const IMPACT_SPARK_DIST_RATE = 0.9;     // 火花が飛ぶ距離（ダメージ1のとき。1マスに対する割合）
+const IMPACT_SPARK_DIST_MIN_RATE = 0.6; // 火花ごとの飛ぶ距離のばらつきの下限（一番遠い火花に対する割合）
+const IMPACT_SPARK_LEN_RATE = 0.22;     // 火花1本の長さ（1マスに対する割合）
+const IMPACT_SPARK_WIDTH = 3;           // 火花の線の太さ（px）
+const IMPACT_SPARK_START_RATE = 0.25;   // 火花の出始めの位置（飛ぶ距離に対する割合。時間が止まっている間もここに見える）
+const IMPACT_PER_DAMAGE_RATE = 0.25;    // ダメージが1増えるごとに、輪・火花の数と距離を増やす割合
+const IMPACT_SCALE_MAX = 2;             // その倍率の上限
+// 命中の瞬間のカメラの寄り（プレイヤーが決めた拡大率に、一時的に掛ける。本当の時間で動くので、時間が止まっている間に寄る）
+const IMPACT_ZOOM_RATE = 1.12;          // 一番寄ったときの倍率
+const IMPACT_ZOOM_BIG_RATE = 1.2;       // 大技のときの倍率
+const IMPACT_ZOOM_MS = 420;             // 寄って戻るまでの時間
+const IMPACT_ZOOM_IN_RATE = 0.2;        // そのうち、寄りきるまでの時間の割合（残りで戻る）
 const DAMAGE_POPUP_MS = 1000;       // ダメージ数字が浮かんで消える時間
 const DAMAGE_POPUP_RISE = 34;      // ダメージ数字が浮かぶ高さ（px）
 const DAMAGE_POPUP_FONT_RATE = 0.6;  // ダメージ数字の大きさ（マスに対する比率）
@@ -456,7 +479,6 @@ const KNOCKBACK_DIST_RATE = 0.18;     // のけぞる距離（マスに対する
 const KNOCKBACK_OUT_RATE = 0.25;      // のけぞりきるまでの時間（全体に対する割合。残りの時間で戻る）
 const KO_HOLD_MS = 300;               // 倒れた駒が、HPが0まで削れたあと、消え始めるまで残る時間
 const KO_GHOST_MS = HP_ANIM_HOLD_MS + HP_ANIM_DRAIN_MS + KO_HOLD_MS;   // 倒れた駒が見えたまま残る長さ（HPが削れる時間＋残る時間）
-const RESULT_HOLD_MS = Math.max(HP_ANIM_WAIT_MS, KO_GHOST_MS + KO_FADE_MS);   // 勝ち負けが決まってから結果の画面を出すまで待つ長さ（HPが削れきる時間と、倒れた駒が消えきる時間の長いほう）
 const FLASH_RADIUS_RATE = 0.45;     // 当たった光の大きさ（マスに対する比率）
 const FLASH_MAX_ALPHA = 0.8;        // 当たった光の最初の濃さ
 const KO_MAX_ALPHA = 0.7;           // 撃破の光の最初の濃さ
@@ -481,9 +503,35 @@ const HEAL_PARTICLE_SIZE = 3;       // 回復の粒の大きさ（px）
 const AREA_HEAL_CELL_ALPHA = 0.45;  // 範囲回復で光る緑のマスの最初の濃さ
 
 // ----- 手応え（ヒットストップ・ためきった演出・カットイン） -----
-const HITSTOP_ATTACK_MS = 100;   // 通常攻撃（味方・敵）で時間を止める長さ
-const HITSTOP_SMALL_MS = 130;    // 小技で止める長さ
-const HITSTOP_BIG_MS = 220;     // 大技で止める長さ
+const HITSTOP_ATTACK_MS = 180;   // 通常攻撃（味方・敵）で時間を止める長さ
+const HITSTOP_SMALL_MS = 250;    // 小技で止める長さ
+const HITSTOP_BIG_MS = 400;     // 大技で止める長さ
+const HITSTOP_KO_EXTRA_MS = 250; // 倒した瞬間に、さらに止める長さ
+const HITSTOP_CHASE_MS = 80;     // 追撃の1発で止める長さ
+// 撃破の演出
+const KO_FLASH_MS = 180;         // 倒れた駒が白く光る時間
+const KO_FLASH_ALPHA = 0.9;      // その光の最初の濃さ
+const KO_SHARD_COUNT = 10;       // 飛び散る破片の数
+const KO_SHARD_DIST_RATE = 1.1;  // 破片が飛ぶ距離（1マスに対する割合）
+const KO_SHARD_DIST_MIN_RATE = 0.5; // 破片ごとの飛ぶ距離のばらつきの下限（一番遠い破片に対する割合）
+const KO_SHARD_SIZE_RATE = 0.16; // 破片の大きさ（1マスに対する割合）
+const KO_SHARD_MS = 450;         // 破片が飛び散って消えるまでの時間
+const KO_SHARD_SHRINK_RATE = 0.5;// 破片が飛ぶ間に小さくなる割合（0.5 なら、最後は半分の大きさ）
+const KO_SHARD_SPIN = 4;         // 破片が飛ぶ間に回る量（ラジアン）
+const KO_TEXT = "撃破";          // 敵を倒したときに出す文字
+const KO_TEXT_MS = 900;          // その文字が出ている時間
+const KO_TEXT_FONT_RATE = 0.7;   // その文字の大きさ（1マスに対する割合）
+const KO_TEXT_OFFSET_RATE = 0.55;// その文字を、ダメージ数字よりどれだけ上に出すか（1マスに対する割合）
+// 追撃の演出
+const CHASE_TEXT = "追撃！";      // 追撃のとき、小砲手の上に出す文字
+const CHASE_TEXT_MS = 700;        // その文字が出ている時間
+const CHASE_TEXT_FONT_RATE = 0.42;// その文字の大きさ（1マスに対する割合）
+const CHASE_FLASH_MS = 200;       // 追撃のとき、小砲手の駒が光る時間
+const KO_END_MS = Math.max(KO_FADE_MS, KO_SHARD_MS);   // 倒れた駒が消え始めてから、演出が全部終わるまでの長さ（光が消える時間と、破片の時間の長いほう）
+const RESULT_HOLD_MS = Math.max(HP_ANIM_WAIT_MS, KO_GHOST_MS + KO_END_MS);   // 勝ち負けが決まってから結果の画面を出すまで待つ長さ（HPが削れきる時間と、倒れた駒が消えきる時間の長いほう）
+// 自動でターンを終える
+const AUTO_END_TURN = true;       // 味方が全員行動済みになったら、自動で敵のターンに入るか（false で、いつも「ターン終了」を押す）
+const AUTO_END_DELAY_MS = 500;    // 全員が行動済みになってから、敵のターンに入るまでの間
 const GAUGE_READY_MS = 1200;     // 「小技OK」「大技OK」を味方の頭の上に出す時間
 const GAUGE_GLOW_MS = 1000;      // 大技の分がたまっている味方の、ゲージの光の周期
 // 駒の上のバー（上にHP、その下にチャージ。敵・拠点・パラボラはHPだけ）。px は CELL_SIZE で描くときの大きさ（ズームで一緒に大きくなる）
@@ -495,6 +543,7 @@ const UNIT_BAR_GAP = 1;                 // HPとチャージのバーの間の�
 const UNIT_BAR_BORDER = 1;              // バーの縁取りの太さ（px。背景をこの分だけ外へ広げる）
 const UNIT_GAUGE_GLOW_MIN_ALPHA = 0.5;  // 大技の分がたまっているときの光の、一番薄いときの濃さ
 const CUTIN_MS = 700;            // 大技のカットインの帯が横切る時間（この分、当たるのが遅れる）
+const CUTIN_SMALL_MS = 450;      // 小技のカットインの帯が横切る時間（通常攻撃には出さない）
 const CUTIN_HEIGHT_RATE = 0.22;  // カットインの帯の太さ（盤面の高さに対する比率）
 
 // ----- パラボラ置き場（ドラッグ＆ドロップで置く） -----
@@ -652,6 +701,10 @@ const COLORS = {
   areaHeal: "rgba(110,240,140,",     // 範囲回復で光るマス（同上）
   heal: "rgba(110,240,140,",         // 回復の粒（同上）
   popupDamage: "#ff5a5a",            // ダメージ数字
+  popupKo: "#ffd84a",                // 「撃破」の文字
+  popupChase: "#ffb84a",             // 「追撃！」の文字
+  impact: "rgba(255,240,200,",       // 命中の衝撃波と火花（透明度を後ろに付けて使う）
+  shard: "rgba(255,255,255,",        // 撃破の破片（透明度を後ろに付けて使う）
   popupHeal: "#6ef08c",              // 回復数字
   base: "#8a2a3a",
   playerBase: "#2a5a8a",
@@ -949,6 +1002,8 @@ const STAGE_ORDER = ["tutorial", "a1", "a2", "a3", "tutorial2", "a4"];
 let G = null;        // 現在のゲーム状態
 let fx = [];         // 表示中のエフェクト { kind, start, dur, ... }（見た目だけで、盤面の状態は変えない）
 let busyUntil = 0;   // この時刻まではエフェクト中なので操作を受け付けない
+let zoomPunch = null;   // 命中の瞬間のカメラの寄り { startReal: 始まった本当の時刻, x, y: 寄る先のマス, rate: 一番寄ったときの倍率 }
+let autoEndAt = 0;      // 自動でターンを終える時刻（0 は、まだ決まっていない）
 let anim = null;     // 味方の移動アニメ { id, path:[{x,y}...], start:時刻 }。見た目だけで、位置は先に確定している
 let enemyAnim = null;   // 敵の移動アニメ（形は anim と同じ）
 let enemyQueue = [];    // 敵のターンでこれから動く敵のid
@@ -1070,6 +1125,8 @@ function loadStageMap(def) {
 
 // 前のゲームの演出や入力の途中状態を捨てる
 function resetTransient() {
+  zoomPunch = null;         // カメラの寄りは捨てる
+  autoEndAt = 0;            // 自動でターンを終える数えも捨てる
   resultHoldUntil = 0;      // 前のゲームの「結果の画面を待つ」は捨てる
   resultWaiting = false;
   rangeEnemyId = -1;
@@ -2116,6 +2173,21 @@ function cleanup() {
   for (const u of G.units) {
     if (u.hp <= 0 && !u.downLogged) { addKoFx(u, "unit", u.maxHp); }
   }
+  // 何か（敵・味方・パラボラ）が倒れた瞬間は、時間をさらに止めて、画面を強く揺らす
+  let anyDown = false;
+  for (const e of G.enemies) {
+    if (e.hp <= 0) { anyDown = true; }
+  }
+  for (const pb of G.parabolas) {
+    if (pb.hp <= 0) { anyDown = true; }
+  }
+  for (const u of G.units) {
+    if (u.hp <= 0 && !u.downLogged) { anyDown = true; }
+  }
+  if (anyDown) {
+    startHitstop(HITSTOP_KO_EXTRA_MS);
+    addShake(SHAKE_KO_PX);
+  }
   const beforeEnemies = G.enemies.length;
   G.enemies = G.enemies.filter(function (e) { return e.hp > 0; });
   const killed = beforeEnemies - G.enemies.length;
@@ -2184,7 +2256,18 @@ function addKoFx(ref, pieceKind, maxHp) {
     // HPバーの演出だけを受け持つ入れ物（今見えているHPから0へ削る）
     bar: { hpSeen: 0, hpAnim: { from: hpAnimValue(ref, maxHp), to: 0, start: nowMs() } },
   };
-  addFx("ko", KO_GHOST_MS + KO_FADE_MS, { x: ref.x, y: ref.y, ghost: ghost });
+  // 飛び散る破片（向き・距離・回る向きを、ここで決めておく）
+  const shards = [];
+  for (let i = 0; i < KO_SHARD_COUNT; i++) {
+    let spin = 1;
+    if (i % 2 === 0) { spin = -1; }
+    shards.push({ ang: Math.PI * 2 * (i + Math.random()) / KO_SHARD_COUNT, dist: KO_SHARD_DIST_MIN_RATE + Math.random() * (1 - KO_SHARD_DIST_MIN_RATE), spin: spin });   // dist は飛ぶ距離の割合（下限〜1）
+  }
+  addFx("ko", KO_GHOST_MS + KO_END_MS, { x: ref.x, y: ref.y, ghost: ghost, shards: shards });
+  // 敵を倒したときは「撃破」の文字を出す（ダメージ数字の上）
+  if (pieceKind === "enemy") {
+    addFx("popup", KO_TEXT_MS, { x: ref.x, y: ref.y, text: KO_TEXT, color: COLORS.popupKo, fontRate: KO_TEXT_FONT_RATE, offsetRate: KO_TEXT_OFFSET_RATE });
+  }
 }
 // エフェクトを1つ足す（startOffset ms 後に始まる）
 function addFx(kind, dur, data, startOffset) {
@@ -2214,6 +2297,30 @@ function addKnockFx(ref, fromX, fromY) {
   if (dist === 0) { return; }
   addFx("knock", KNOCKBACK_MS, { pieceKind: pieceKind, id: ref.id, dx: (ref.x - fromX) / dist, dy: (ref.y - fromY) / dist });
 }
+// ダメージの大きさから、衝撃波と火花を大きくする倍率を出す（ダメージ1で1倍。上限あり）
+function impactScale(amount) {
+  return Math.min(IMPACT_SCALE_MAX, 1 + IMPACT_PER_DAMAGE_RATE * Math.max(0, amount - 1));
+}
+// 命中の衝撃波（広がる輪）と火花（飛び散る線）を出す
+function addImpactFx(x, y, amount) {
+  const scale = impactScale(amount);
+  addFx("impactRing", IMPACT_RING_MS, { x: x, y: y, scale: scale });
+  // 火花は、まわりへ均等に、少しずつ向きと距離をばらつかせる
+  const count = Math.round(IMPACT_SPARK_COUNT * scale);
+  const sparks = [];
+  for (let i = 0; i < count; i++) {
+    sparks.push({ ang: Math.PI * 2 * (i + Math.random()) / count, dist: IMPACT_SPARK_DIST_MIN_RATE + Math.random() * (1 - IMPACT_SPARK_DIST_MIN_RATE) });   // dist は飛ぶ距離の割合（下限〜1）
+  }
+  addFx("sparks", IMPACT_SPARK_MS, { x: x, y: y, scale: scale, sparks: sparks });
+}
+// 画面を揺らす（power は強さ px）
+function addShake(power) {
+  addFx("shake", SHAKE_MS, { power: power });
+}
+// 命中の瞬間に、(x,y) のマスへカメラを一時的に寄せる（rate は一番寄ったときの倍率）
+function startZoomPunch(x, y, rate) {
+  zoomPunch = { startReal: realMs(), x: x, y: y, rate: rate };
+}
 // ダメージ（回復）数字と当たった光を出す。HPが動くので、情報欄の書き直しも予約する
 function addHitFx(x, y, amount, heal) {
   scheduleHpPanelRefresh();
@@ -2221,6 +2328,7 @@ function addHitFx(x, y, amount, heal) {
     addFx("popup", DAMAGE_POPUP_MS, { x: x, y: y, text: "+" + amount, color: COLORS.popupHeal });
   } else {
     addFx("flash", HIT_FLASH_MS, { x: x, y: y });
+    addImpactFx(x, y, amount);
     addFx("popup", DAMAGE_POPUP_MS, { x: x, y: y, text: "-" + amount, color: COLORS.popupDamage });
   }
 }
@@ -2451,7 +2559,7 @@ function doSkill(u, mode, x, y) {
   }
   // allyActs：味方が攻撃する側。fireStart：カメラが寄り終わって（大技はカットインも終わって）、ためが始まる時刻。そこから攻撃のコマと動きを流す
   let standeeLead = ACTION_CAM_WAIT_MS;
-  if (mode === "big") { standeeLead += CUTIN_MS; }
+  standeeLead += cutinMsOf(mode);
   actionStandee = { ally: u, enemy: standeeEnemy, allyActs: true, fireStart: nowMs() + standeeLead, fired: false, shownSrc: "" };
   const standeeToken = actionStandee;
   u.gauge -= skillCost(mode);
@@ -2480,11 +2588,12 @@ function doSkill(u, mode, x, y) {
   skillRunning = true;   // 演出の時間が決まるまでの隙間も、操作を止める
   busyUntil = nowMs() + ACTION_CAM_WAIT_MS;
   later(ACTION_CAM_WAIT_MS, function () {
-    // 大技は、技の名前のカットインを先に出す
+    // 小技と大技は、技の名前のカットインを先に出す（通常攻撃には出さない）
     let preMs = ATTACK_WINDUP_MS;   // 攻撃の前の間（ため）
-    if (mode === "big") {
-      showCutin(skillName(u, mode), ROLE_DEFS[u.role].color);
-      preMs = CUTIN_MS + ATTACK_WINDUP_MS;
+    const cutinMs = cutinMsOf(mode);
+    if (cutinMs > 0) {
+      showCutin(skillName(u, mode), ROLE_DEFS[u.role].color, cutinMs);
+      preMs = cutinMs + ATTACK_WINDUP_MS;
     }
     busyUntil = nowMs() + preMs;
     later(preMs, function () {
@@ -2532,6 +2641,11 @@ function applyChaseShot(shot) {
   const ref = shot.ref;
   if (c.hp <= 0 || ref.hp <= 0) { return; }
   addFx("shot", CHASE_SHOT_MS, { fromX: c.x, fromY: c.y, toX: ref.x, toY: ref.y });
+  // 小砲手の駒を光らせて、頭の上に「追撃！」と出す
+  addFx("flash", CHASE_FLASH_MS, { x: c.x, y: c.y });
+  addFx("popup", CHASE_TEXT_MS, { x: c.x, y: c.y, text: CHASE_TEXT, color: COLORS.popupChase, fontRate: CHASE_TEXT_FONT_RATE });
+  startHitstop(HITSTOP_CHASE_MS);
+  addShake(SHAKE_CHASE_PX);
   ref.hp = Math.max(0, ref.hp - shot.amount);
   addHitFx(ref.x, ref.y, shot.amount, false);
   if (ref.hp > 0) {
@@ -2624,10 +2738,8 @@ function applySkillHits(u, mode, x, y, hits, refs) {
   // 技ごとの当たった後の演出
   if (mode === "big" && u.role === "breaker") {
     addFx("beam", BEAM_FIRE_MS + BEAM_FADE_MS, { x: u.x, y: u.y, dx: dx, dy: dy, cells: skillEffectCells(u, mode, x, y).length, blocked: beamBlocked(u, dx, dy) });
-    addFx("shake", SHAKE_MS, {});
   } else if (mode === "big" && u.role === "guard") {
     addFx("ring", BLAST_RING_MS, { x: u.x, y: u.y });
-    addFx("shake", SHAKE_MS, {});
   } else if (mode === "big" && u.role === "support") {
     addFx("areaHeal", HEAL_PARTICLE_MS, { cells: skillEffectCells(u, mode, x, y) });
     for (const h of hits) {
@@ -2653,21 +2765,31 @@ function applySkillHits(u, mode, x, y, hits, refs) {
     for (const h of hits) {
       if (h.fly && h.fly.bumped) { anyBump = true; }
     }
-    if (anyBump) { addFx("shake", SHAKE_MS, {}); }
+    if (anyBump) { addShake(SHAKE_PX); }
   } else if (mode === "small" && u.role === "guard") {
     addFx("arc", PUSH_ARC_MS, { x: x, y: y, dx: dx, dy: dy });
   } else if (mode === "small" && u.role === "support") {
     addFx("heal", HEAL_PARTICLE_MS, { x: x, y: y });
   }
   // 当たった瞬間に時間を止める（技が大きいほど長く。回復は止めない）
+  // あわせて、画面を揺らし、当たった相手（1体目）へカメラを一時的に寄せる
   if (hits.length > 0 && u.role !== "support") {
     if (mode === "big") {
       startHitstop(HITSTOP_BIG_MS);
+      addShake(SHAKE_PX);
+      startZoomPunch(hits[0].x, hits[0].y, IMPACT_ZOOM_BIG_RATE);
     } else if (mode === "small") {
       startHitstop(HITSTOP_SMALL_MS);
+      addShake(SHAKE_SMALL_PX);
+      startZoomPunch(hits[0].x, hits[0].y, IMPACT_ZOOM_RATE);
     } else {
       startHitstop(HITSTOP_ATTACK_MS);
+      addShake(SHAKE_ATTACK_PX);
+      startZoomPunch(hits[0].x, hits[0].y, IMPACT_ZOOM_RATE);
     }
+  } else if (mode === "big" && u.role !== "support" && u.role !== "chaser") {
+    // 何にも当たらなかった大技（ビーム・吹き飛ばし）も、画面は揺らす
+    addShake(SHAKE_PX);
   }
   // HPを変える（押し出しは滑る演出付き）
   for (let i = 0; i < hits.length; i++) {
@@ -2810,6 +2932,31 @@ function allUnitsActed() {
     if (u.hp > 0 && !u.acted) { return false; }
   }
   return true;
+}
+
+// 自動でターンを終える：味方が全員行動済みで、パラボラも置けないとき、AUTO_END_DELAY_MS 後に敵のターンへ入る
+// 毎フレーム呼ぶ。条件が崩れたら（やり直し・演出中など）数え直す。手順どおりのステージ（チュートリアル）では使わない
+function autoEndTick() {
+  let ready = AUTO_END_TURN && G.phase === "player" && !isGuided() && !isBusy() && allUnitsActed() && !canPlaceParabola();
+  // 味方がひとりも残っていないときは、負けの判定に任せる
+  let alive = 0;
+  for (const u of G.units) {
+    if (u.hp > 0) { alive++; }
+  }
+  if (alive === 0) { ready = false; }
+  if (!ready) {
+    autoEndAt = 0;
+    return;
+  }
+  if (autoEndAt === 0) {
+    autoEndAt = nowMs() + AUTO_END_DELAY_MS;
+    return;
+  }
+  if (nowMs() >= autoEndAt) {
+    autoEndAt = 0;
+    endTurn();
+    refreshUIIfReady();
+  }
 }
 
 function canPlaceParabola() {
@@ -3078,6 +3225,8 @@ function runNextEnemy() {
         if (plan.victim.hp > 0) { addKnockFx(plan.victim, e.x, e.y); }
         playStandeeHit();
         startHitstop(HITSTOP_ATTACK_MS);
+        addShake(SHAKE_ATTACK_PX);
+        startZoomPunch(plan.victim.x, plan.victim.y, IMPACT_ZOOM_RATE);
         cleanup();
         enemyTurnRange = null;   // 殴り終わったら範囲を消す
         if (G.phase !== "enemy") { return; }   // 負けたらここで止まる
@@ -3085,7 +3234,7 @@ function runNextEnemy() {
         // HPが動き終わるまでは次の敵へ進まない
         let pause = Math.max(ENEMY_ATTACK_PAUSE_MS, HP_ANIM_WAIT_MS);
         if (actionStandee && actionStandee.ally && actionStandee.ally.hp <= 0) {
-          pause = Math.max(pause, STANDEE_DEFEAT_MS, KO_GHOST_MS + KO_FADE_MS);
+          pause = Math.max(pause, STANDEE_DEFEAT_MS, KO_GHOST_MS + KO_END_MS);
         }
         later(pause, function () {
           actionStandee = null;
@@ -4141,6 +4290,13 @@ function draw() {
   // 大技の画面揺れ
   const shake = currentShake();
   ctx.translate(shake.x, shake.y);
+  // 命中の瞬間のカメラの寄り（当たった相手のマスを中心に、少し拡大する）
+  const punch = currentZoomPunch();
+  if (punch.k !== 1) {
+    ctx.translate(punch.cx, punch.cy);
+    ctx.scale(punch.k, punch.k);
+    ctx.translate(-punch.cx, -punch.cy);
+  }
   // 盤面
   for (let y = 0; y < G.boardH; y++) {
     for (let x = 0; x < G.boardW; x++) {
@@ -4469,17 +4625,35 @@ function drawGuideCell() {
   ctx.globalAlpha = 1;
 }
 
-// 今の画面揺れの量（揺れの終わりに向けて弱くなる）
+// 今の画面揺れの量（揺れの終わりに向けて弱くなる。重なっているときは一番強いもの）
 function currentShake() {
   const now = nowMs();
+  let power = 0;
   for (const f of fx) {
     const t = (now - f.start) / f.dur;
     if (f.kind === "shake" && t >= 0 && t < 1) {
-      const power = SHAKE_PX * (1 - t);
-      return { x: (Math.random() * 2 - 1) * power, y: (Math.random() * 2 - 1) * power };
+      power = Math.max(power, f.power * (1 - t));
     }
   }
-  return { x: 0, y: 0 };
+  return { x: (Math.random() * 2 - 1) * power, y: (Math.random() * 2 - 1) * power };
+}
+// 今のカメラの寄り（命中の瞬間）。返すのは { k: 掛ける倍率, cx, cy: 寄る先の盤面の座標 }。寄っていないときは k=1
+// 本当の時間で動く：IMPACT_ZOOM_IN_RATE の間に寄りきって、残りで戻る
+function currentZoomPunch() {
+  if (!zoomPunch) { return { k: 1, cx: 0, cy: 0 }; }
+  const t = (realMs() - zoomPunch.startReal) / IMPACT_ZOOM_MS;
+  if (t >= 1 || t < 0) {
+    zoomPunch = null;
+    return { k: 1, cx: 0, cy: 0 };
+  }
+  let amount = 0;
+  if (t < IMPACT_ZOOM_IN_RATE) {
+    amount = t / IMPACT_ZOOM_IN_RATE;
+  } else {
+    amount = 1 - (t - IMPACT_ZOOM_IN_RATE) / (1 - IMPACT_ZOOM_IN_RATE);
+  }
+  const c = cellCenter(zoomPunch.x, zoomPunch.y);
+  return { k: 1 + (zoomPunch.rate - 1) * amount, cx: c.cx, cy: c.cy };
 }
 
 // エフェクトをまとめて描く。終わったものは捨てる
@@ -4542,7 +4716,32 @@ function drawFx() {
     const t = (now - f.start) / f.dur;   // 0〜1の進み具合
     if (t < 0) { continue; }             // まだ始まっていない
     const fade = 1 - t;
-    if (f.kind === "shot") {
+    if (f.kind === "impactRing") {
+      // 命中の衝撃波：輪が広がりながら、細く薄くなる
+      const c = cellCenter(f.x, f.y);
+      const startR = CELL_SIZE * IMPACT_RING_START_RATE;
+      const endR = CELL_SIZE * IMPACT_RING_SIZE_RATE * f.scale;
+      ctx.strokeStyle = COLORS.impact + fade.toFixed(2) + ")";
+      ctx.lineWidth = Math.max(1, CELL_SIZE * IMPACT_RING_WIDTH_RATE * fade);
+      ctx.beginPath();
+      ctx.arc(c.cx, c.cy, startR + (endR - startR) * t, 0, Math.PI * 2);
+      ctx.stroke();
+    } else if (f.kind === "sparks") {
+      // 命中の火花：まわりへ短い線が飛んで、薄くなる
+      const c = cellCenter(f.x, f.y);
+      const reach = CELL_SIZE * IMPACT_SPARK_DIST_RATE * f.scale;
+      const len = CELL_SIZE * IMPACT_SPARK_LEN_RATE * fade;
+      ctx.strokeStyle = COLORS.impact + fade.toFixed(2) + ")";
+      ctx.lineWidth = IMPACT_SPARK_WIDTH;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      for (const sp of f.sparks) {
+        const r = reach * sp.dist * (IMPACT_SPARK_START_RATE + (1 - IMPACT_SPARK_START_RATE) * t);
+        ctx.moveTo(c.cx + Math.cos(sp.ang) * r, c.cy + Math.sin(sp.ang) * r);
+        ctx.lineTo(c.cx + Math.cos(sp.ang) * (r + len), c.cy + Math.sin(sp.ang) * (r + len));
+      }
+      ctx.stroke();
+    } else if (f.kind === "shot") {
       // 小砲手の弾：撃った駒から相手へ、玉が飛び、後ろに線が残る
       const a = cellCenter(f.fromX, f.fromY);
       const b = cellCenter(f.toX, f.toY);
@@ -4611,8 +4810,36 @@ function drawFx() {
     } else if (f.kind === "ko") {
       // 倒れた駒をその場に残してHPが削れるのを見せ（KO_GHOST_MS）、そのあと光りながら広がって薄くなる（KO_FADE_MS）
       const c = cellCenter(f.x, f.y);
-      const koT = Math.max(0, (now - f.start - KO_GHOST_MS) / KO_FADE_MS);   // 消える部分の進み具合 0〜1
+      const koT = Math.min(1, Math.max(0, (now - f.start - KO_GHOST_MS) / KO_FADE_MS));   // 消える部分の進み具合 0〜1
       drawGhostPiece(f.ghost, c, 1 - koT);
+      // 倒れた瞬間は、駒が白く光る（KO_FLASH_MS の間に消える）
+      const flashT = (now - f.start) / KO_FLASH_MS;
+      if (flashT < 1) {
+        ctx.fillStyle = COLORS.flash + ((1 - flashT) * KO_FLASH_ALPHA).toFixed(2) + ")";
+        ctx.beginPath();
+        ctx.arc(c.cx, c.cy, CELL_SIZE * UNIT_RADIUS_RATE, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      // 消えるときは、破片が回りながら飛び散る
+      if (now - f.start >= KO_GHOST_MS) {
+        const shT = Math.min(1, (now - f.start - KO_GHOST_MS) / KO_SHARD_MS);   // 破片の進み具合 0〜1
+        const ease = 1 - (1 - shT) * (1 - shT);                                  // 最初は速く飛び出して、だんだん遅くなる
+        const size = CELL_SIZE * KO_SHARD_SIZE_RATE * (1 - KO_SHARD_SHRINK_RATE * shT);
+        ctx.fillStyle = COLORS.shard + (1 - shT * shT).toFixed(2) + ")";         // 終わりぎわに薄くなる
+        for (const sh of f.shards) {
+          const r = CELL_SIZE * (UNIT_RADIUS_RATE + KO_SHARD_DIST_RATE * sh.dist * ease);   // 駒のふちから飛び出す
+          const px = c.cx + Math.cos(sh.ang) * r;
+          const py = c.cy + Math.sin(sh.ang) * r;
+          const rot = sh.ang + KO_SHARD_SPIN * shT * sh.spin;
+          // 三角の破片
+          ctx.beginPath();
+          ctx.moveTo(px + Math.cos(rot) * size, py + Math.sin(rot) * size);
+          ctx.lineTo(px + Math.cos(rot + Math.PI * 2 / 3) * size, py + Math.sin(rot + Math.PI * 2 / 3) * size);
+          ctx.lineTo(px + Math.cos(rot + Math.PI * 4 / 3) * size, py + Math.sin(rot + Math.PI * 4 / 3) * size);
+          ctx.closePath();
+          ctx.fill();
+        }
+      }
       if (now - f.start >= KO_GHOST_MS) {
         ctx.fillStyle = COLORS.flash + ((1 - koT) * KO_MAX_ALPHA).toFixed(2) + ")";
         ctx.beginPath();
@@ -4630,7 +4857,10 @@ function drawFx() {
       ctx.font = "bold " + Math.floor(CELL_SIZE * fontRate * pop) + "px sans-serif";
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      const popY = c.cy - CELL_SIZE * DAMAGE_POPUP_START_RATE - DAMAGE_POPUP_RISE * t;
+      // offsetRate があれば、その分だけ上に出す（「撃破」をダメージ数字の上に出すため）
+      let popUp = 0;
+      if (f.offsetRate) { popUp = CELL_SIZE * f.offsetRate; }
+      const popY = c.cy - CELL_SIZE * DAMAGE_POPUP_START_RATE - popUp - DAMAGE_POPUP_RISE * t;
       ctx.lineJoin = "round";
       ctx.strokeStyle = COLORS.popupOutline;
       ctx.lineWidth = DAMAGE_POPUP_OUTLINE;
@@ -5465,9 +5695,16 @@ function renderDebug() {
 }
 
 // ----- 大技のカットイン -----
-function showCutin(name, color) {
+// 技のカットインの長さ（大技は長く、小技は短く、通常攻撃は 0＝出さない）
+function cutinMsOf(mode) {
+  if (mode === "big") { return CUTIN_MS; }
+  if (mode === "small") { return CUTIN_SMALL_MS; }
+  return 0;
+}
+function showCutin(name, color, ms) {
   if (typeof document === "undefined" || !canvas) { return; }
   const el = $("cutin");
+  el.style.setProperty("--cutin-ms", ms + "ms");   // 帯が横切る時間（技の大きさで変わる）
   $("cutinText").textContent = name;
   el.style.background = color;
   el.style.height = (layout.screen.h * CUTIN_HEIGHT_RATE) + "px";
@@ -5876,6 +6113,7 @@ function loop() {
     resultWaiting = false;
     refreshUIIfReady();
   }
+  autoEndTick();
   edgeScroll();
   draw();
   drawMinimap();
