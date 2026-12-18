@@ -250,7 +250,7 @@ const CHASER_ATK_RANGE_MAX = 2;  // 通常攻撃が届く一番遠い距離（�
 const CHASE_RANGE = 3;           // 追撃が届く距離（縦横の歩数。隣の敵にも届く。壁は越えて届く）
 const CHASE_BURST_TURNS = 3;     // 大技「連射」が続くターン数（使ったターンを1ターン目と数える、味方のターンの回数）
 const CHASE_DAMAGE = 1;          // 追撃1発のダメージ
-const CHASE_PER_ACTION = 1;      // 味方の1回の行動で、追撃する敵の数
+const CHASE_PER_ACTION = 9;      // 味方の1回の行動で、追撃する敵の数の上限（9 は事実上の上限なし＝範囲内の当たった敵全員。1 にすると1体だけ）
 const CHASE_BURST_SHOTS = 2;     // 大技「連射」を使ったターンの、追撃1回あたりの発数（ふだんは1発）
 const CHASE_NORMAL_SHOTS = 1;    // ふだんの、追撃1回あたりの発数
 const CHASER_SHOT_RANGE = 2;     // 小技「撃ち逃げ」のビームの長さ（上下左右の直線。範囲の中は全部貫通。壁で止まる）
@@ -1698,12 +1698,12 @@ function beamCells(u, dx, dy, range) {
 // 追撃の計算（盤面は変えない）。味方 u の技 mode の当たり hits に対して、小砲手が撃つ弾の一覧を返す
 // 返すのは [{ chaser, ref, amount }]（撃つ順）。予測と実行の両方で、当たる前の盤面で計算する
 //  ・追撃するのは、攻撃した本人ではない、生きている小砲手
-//  ・相手は、その攻撃が当たって、まだ生きている敵のうち、当たる前の位置が小砲手から CHASE_RANGE 以内のもの
-//  ・1回の行動で追撃する敵は CHASE_PER_ACTION 体まで。残りHPが一番少ない敵を先に選ぶ（同じなら近い敵）
-//  ・連射中は1回の追撃で CHASE_BURST_SHOTS 発。途中で相手が倒れたら、残りは射程内の別の当たった敵へ撃つ
+//  ・相手は、その攻撃が当たって、まだ生きている敵のうち、当たる前の位置が小砲手から CHASE_RANGE 以内のもの全員（上限 CHASE_PER_ACTION 体）
+//  ・撃つ順番は、攻撃した味方に近い敵から（同じ距離なら、技が当たった順）。1体ずつ順番に撃つ
+//  ・連射中は1体につき CHASE_BURST_SHOTS 発。途中で相手が倒れたら、その敵への残りは撃たずに、次の敵へ進む
 function chasePlan(u, mode, hits) {
   const shots = [];
-  // 当たって、まだ生きている敵と、その残りHP
+  // 当たって、まだ生きている敵と、その残りHP（order は技が当たった順、fromDist は攻撃した味方からの距離）
   const cands = [];
   for (const h of hits) {
     if (h.heal) { continue; }
@@ -1711,38 +1711,26 @@ function chasePlan(u, mode, hits) {
     if (!ref) { continue; }
     const left = hpAfter(ref, h);
     if (left <= 0) { continue; }
-    cands.push({ ref: ref, x: h.x, y: h.y, left: left });
+    cands.push({ ref: ref, x: h.x, y: h.y, left: left, order: cands.length, fromDist: manhattan(u.x, u.y, h.x, h.y) });
   }
   if (cands.length === 0) { return shots; }
+  // 攻撃した味方に近い順（同じ距離なら当たった順）に並べる
+  cands.sort(function (a, b) {
+    if (a.fromDist !== b.fromDist) { return a.fromDist - b.fromDist; }
+    return a.order - b.order;
+  });
   for (const c of G.units) {
     if (c.role !== "chaser" || c.hp <= 0 || c.id === u.id) { continue; }
-    // 射程内で、まだ生きている相手のうち、一番よい相手（skip に入っている相手は選ばない）
-    function pick(skip) {
-      let best = null;
-      for (const k of cands) {
-        if (k.left <= 0 || skip.indexOf(k) >= 0) { continue; }
-        const dist = manhattan(c.x, c.y, k.x, k.y);
-        if (dist > CHASE_RANGE) { continue; }
-        if (!best || k.left < best.left || (k.left === best.left && dist < best.dist)) {
-          best = k;
-          best.dist = dist;
-        }
-      }
-      return best;
-    }
     let shotCount = CHASE_NORMAL_SHOTS;
     if (c.burstTurns > 0) { shotCount = CHASE_BURST_SHOTS; }
-    const chosen = [];   // この行動で、追撃の相手に選んだ敵
-    for (let ev = 0; ev < CHASE_PER_ACTION; ev++) {
-      let target = pick(chosen);
-      if (!target) { break; }
-      chosen.push(target);
+    let chased = 0;   // この行動で、追撃した敵の数
+    for (const target of cands) {
+      if (chased >= CHASE_PER_ACTION) { break; }
+      if (target.left <= 0) { continue; }
+      if (manhattan(c.x, c.y, target.x, target.y) > CHASE_RANGE) { continue; }
+      chased++;
       for (let sh = 0; sh < shotCount; sh++) {
-        if (target.left <= 0) {
-          // 相手が倒れたら、残りの弾は別の敵へ
-          target = pick([]);
-          if (!target) { break; }
-        }
+        if (target.left <= 0) { break; }   // 倒れたら、残りは撃たない
         shots.push({ chaser: c, ref: target.ref, amount: CHASE_DAMAGE });
         target.left -= CHASE_DAMAGE;
       }
