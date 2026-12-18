@@ -241,6 +241,19 @@ const BIBEAM_RANGE = 2;    // 小技「ビビーム」の届くマス数（上�
 const BIBEAM_DAMAGE = 2;   // 小技「ビビーム」の威力（当たったもの全部に）
 const BEAM_DAMAGE = 4;     // 大技「ビビビーム」の威力（直線上の全部に当たる。壁で止まる）
 
+// ----- 小砲手（手数で削る。一発は軽いが、遠くまで届き、仲間の攻撃に追撃を重ねる） -----
+const CHASER_HP = 4;             // 耐久（少し心もとない）
+const CHASER_MOVE = 4;           // 移動力
+const CHASER_ATK = 1;            // 通常攻撃の威力
+const CHASER_RANGE = 4;          // 通常攻撃と追撃が届く距離（縦横の歩数。壁は越えて届く）
+const CHASE_DAMAGE = 1;          // 追撃1発のダメージ
+const CHASE_PER_ACTION = 1;      // 味方の1回の行動で、追撃する敵の数
+const CHASE_BURST_SHOTS = 2;     // 大技「連射」を使ったターンの、追撃1回あたりの発数（ふだんは1発）
+const CHASE_NORMAL_SHOTS = 1;    // ふだんの、追撃1回あたりの発数
+const CHASER_SHOT_RANGE = 2;     // 小技「撃ち逃げ」のビームの長さ（上下左右の直線。範囲の中は全部貫通。壁で止まる）
+const CHASER_SHOT_DAMAGE = 1;    // 小技「撃ち逃げ」の威力
+const CHASER_AFTER_MOVE = 2;     // 小技「撃ち逃げ」で、撃ったあとに動けるマス数
+
 // ----- 盾役（押して守る） -----
 const GUARD_HP = 8;          // 耐久
 const GUARD_MOVE = 2;        // 移動力
@@ -391,6 +404,14 @@ const CHARGE_GAUGE_POP_SCALE = 1.0;   // ふくらむ量（ゲージの高さに
 // ----- 攻撃エフェクト -----
 const LUNGE_MS = 180;               // 通常攻撃などの踏み込みの時間（半分の時点で当たる）
 const LUNGE_DIST_RATE = 0.3;        // 踏み込む距離（マスに対する比率）
+const CHASE_SHOT_MS = 160;          // 小砲手の弾（通常攻撃・追撃）が飛ぶ時間
+const CHASE_DELAY_MS = 250;         // 味方の攻撃が当たってから、追撃の1発目が出るまでの間
+const CHASE_SHOT_GAP_MS = 200;      // 追撃が2発以上のとき、1発ごとの間
+const CHASE_SHOT_WIDTH_RATE = 0.06; // 小砲手の弾の線の太さ（1マスに対する割合）
+const CHASE_SHOT_DOT_RATE = 0.12;   // 小砲手の弾の先の玉の半径（1マスに対する割合）
+const CHASER_BURST_MS = 400;        // 大技「連射」を使ったときの、光が集まる演出の長さ
+const BURST_RING_WIDTH = 3;         // 連射中の小砲手の駒のまわりに出す輪の太さ
+const BURST_RING_GAP_RATE = 0.08;   // その輪を、駒のふちからどれだけ外に出すか（1マスに対する割合）
 const HIT_FLASH_MS = 200;           // 当たった相手が白く光る時間
 const BIBEAM_FIRE_MS = 200;         // 小技「ビビーム」が伸びて消えるまでの時間（伸びる・消えるの割合は大技と同じ）
 const ATTACK_BEAM_FIRE_MS = 150;        // 砲手の通常攻撃のビームが伸びて消えるまでの時間（伸びる・消えるの割合は大技と同じ）
@@ -682,9 +703,10 @@ if (GUARD_SMALL_IS_CHARGE) {
 const ROLE_DEFS = {
   breaker: { name: "砲手", label: "砲", color: "#5ec46a", hp: BREAKER_HP, move: BREAKER_MOVE, atk: BREAKER_ATK, smallName: "ビビーム", bigName: "ビビビーム" },
   guard:   { name: "盾役", label: "盾", color: "#4aa0e0", hp: GUARD_HP,   move: GUARD_MOVE,   atk: GUARD_ATK,   smallName: guardSmallName, bigName: "吹き飛ばし" },
+  chaser:  { name: "小砲手", label: "小", color: "#e8a23c", hp: CHASER_HP, move: CHASER_MOVE, atk: CHASER_ATK, smallName: "撃ち逃げ", bigName: "連射" },
   support: { name: "薬師", label: "薬", color: "#e86a9a", hp: SUPPORT_HP, move: SUPPORT_MOVE, atk: SUPPORT_ATK, smallName: "回復", bigName: "範囲回復" },
 };
-const ROLE_ORDER = ["breaker", "guard", "support"];
+const ROLE_ORDER = ["breaker", "guard", "chaser", "support"];
 const ENEMY_LABEL = "敵";   // 敵の駒の文字（種類は右の欄で見分ける）
 
 // ----- ステージ -----
@@ -699,7 +721,7 @@ const MAP_CHARS = {
   enemyP: "p",         // パラボラ狙いの敵
 };
 // 味方を表す文字と役（マップに書いた役だけが出る）
-const MAP_UNIT_CHARS = { A: "breaker", G: "guard", S: "support" };
+const MAP_UNIT_CHARS = { A: "breaker", G: "guard", C: "chaser", S: "support" };
 
 // ステージの表。ステージごとの違いはすべてここに書く
 //  name          : 選択画面と「次へ」ボタンに出す名前
@@ -725,7 +747,7 @@ const STAGE_DEFS = {
     winRule: WIN_RULE.annihilate,
   },
   tutorial2: {
-    name: "パラボラの練習",   // 全滅2のあと、全滅3の前に出す（前の名前は「チュートリアル2」）
+    name: "パラボラの練習",   // 全滅3のあと、全滅4の前に出す（前の名前は「チュートリアル2」）
     shortName: "パラボラの練習",
     tutorial: false,
     guided: true,
@@ -780,8 +802,29 @@ const STAGE_DEFS = {
     spawnTypes: ["U"],
   },
   a3: {
-    name: "全滅3 パラボラでためる",   // 13×7（砲手・盾役＋パラボラ2個。壁の切れ目が戦場になる）
+    name: "全滅3 小砲手が加わる",   // 11×7（砲手・盾役・小砲手。パラボラなし。敵がばらけて来るので、盾役が止めた敵に追撃を重ねる）
     shortName: "全滅3",
+    tutorial: false,
+    winRule: WIN_RULE.annihilate,
+    map: [
+      "...........",
+      "......u....",
+      "..G.....u..",
+      ".HA..u...p.",
+      "..C........",
+      "......u....",
+      "...........",
+    ],
+    enemyBaseHp: BASE_HP,
+    playerBaseHp: 10,
+    parabolaMax: 0,
+    spawnInterval: 0,
+    enemyMax: 5,
+    spawnTypes: ["U"],
+  },
+  a4: {
+    name: "全滅4 パラボラでためる",   // 13×7（砲手・盾役・小砲手＋パラボラ2個。壁の切れ目が戦場になる）
+    shortName: "全滅4",
     tutorial: false,
     winRule: WIN_RULE.annihilate,
     map: [
@@ -789,7 +832,7 @@ const STAGE_DEFS = {
       ".....#...u...",
       "..G..#....p..",
       ".HA...u...u..",
-      ".....#....p..",
+      "..C..#....p..",
       ".....#...u...",
       ".............",
     ],
@@ -896,9 +939,9 @@ const STAGE_DEFS = {
 };
 // 選択画面に並べる順番（クリアしたら「次へ」で次に進む）
 // 敵拠点を壊すステージ（s1・s2・s3・main）は、定義は残したまま、ここから外してある（「敵城破壊」のステージを作るときに使う）
-// 伝える順番：砲手（tutorial・a1）→ 盾役が加わる（a2）→ パラボラ（tutorial2・a3）
+// 伝える順番：砲手（tutorial・a1）→ 盾役が加わる（a2）→ 小砲手が加わる（a3）→ パラボラ（tutorial2・a4）
 // 薬師（回復の役）は、どのステージにも置いていない（定義と絵は残してある）
-const STAGE_ORDER = ["tutorial", "a1", "a2", "tutorial2", "a3"];
+const STAGE_ORDER = ["tutorial", "a1", "a2", "a3", "tutorial2", "a4"];
 
 // =====================================================================
 // ゲームの状態
@@ -1407,13 +1450,19 @@ function selectedUnit() {
 // 移動範囲・対象マスの計算
 // =====================================================================
 
+// 味方の今の移動力（小技「撃ち逃げ」で撃ったあとは、撃ったあとに動けるマス数）
+function moveOf(u) {
+  if (u.afterMove) { return CHASER_AFTER_MOVE; }
+  return ROLE_DEFS[u.role].move;
+}
+
 // 味方がたどり着けるマス全部（出発点と、通り抜けるだけの味方のマスも含む）
 function reachCells(u) {
   const dist = new Map();
   dist.set(cellKey(u.x, u.y), 0);
   const queue = [{ x: u.x, y: u.y, d: 0 }];
   const result = [{ x: u.x, y: u.y }];
-  const def = ROLE_DEFS[u.role];
+  const moveMax = moveOf(u);
   while (queue.length > 0) {
     const cur = queue.shift();
     for (const d of DIRS) {
@@ -1421,7 +1470,7 @@ function reachCells(u) {
       const ny = cur.y + d.y;
       const nd = cur.d + 1;
       if (!inBoard(nx, ny)) { continue; }
-      if (nd > def.move) { continue; }
+      if (nd > moveMax) { continue; }
       if (dist.has(cellKey(nx, ny))) { continue; }
       if (wallAt(nx, ny) || enemyAt(nx, ny) || parabolaAt(nx, ny) || isBaseAt(nx, ny) || isPlayerBaseAt(nx, ny)) { continue; }
       dist.set(cellKey(nx, ny), nd);
@@ -1572,6 +1621,76 @@ function chargeUseful(u, dx, dy) {
   return plan.steps > 0 || plan.throws.length > 0;
 }
 
+// 味方 u から (dx,dy) の向きへ、range マス先までの直線のマス（盤面の端か壁で止まる）。直線ビームの技で共通に使う
+function beamCells(u, dx, dy, range) {
+  const cells = [];
+  if (dx === 0 && dy === 0) { return cells; }
+  for (let st = 1; st <= range; st++) {
+    const x = u.x + dx * st;
+    const y = u.y + dy * st;
+    if (!inBoard(x, y)) { break; }
+    if (wallAt(x, y)) { break; }
+    cells.push({ x: x, y: y });
+  }
+  return cells;
+}
+
+// 追撃の計算（盤面は変えない）。味方 u の技 mode の当たり hits に対して、小砲手が撃つ弾の一覧を返す
+// 返すのは [{ chaser, ref, amount }]（撃つ順）。予測と実行の両方で、当たる前の盤面で計算する
+//  ・追撃するのは、攻撃した本人ではない、生きている小砲手
+//  ・相手は、その攻撃が当たって、まだ生きている敵のうち、当たる前の位置が小砲手から CHASER_RANGE 以内のもの
+//  ・1回の行動で追撃する敵は CHASE_PER_ACTION 体まで。残りHPが一番少ない敵を先に選ぶ（同じなら近い敵）
+//  ・連射中は1回の追撃で CHASE_BURST_SHOTS 発。途中で相手が倒れたら、残りは射程内の別の当たった敵へ撃つ
+function chasePlan(u, mode, hits) {
+  const shots = [];
+  // 当たって、まだ生きている敵と、その残りHP
+  const cands = [];
+  for (const h of hits) {
+    if (h.heal) { continue; }
+    const ref = enemyAt(h.x, h.y);
+    if (!ref) { continue; }
+    const left = hpAfter(ref, h);
+    if (left <= 0) { continue; }
+    cands.push({ ref: ref, x: h.x, y: h.y, left: left });
+  }
+  if (cands.length === 0) { return shots; }
+  for (const c of G.units) {
+    if (c.role !== "chaser" || c.hp <= 0 || c.id === u.id) { continue; }
+    // 射程内で、まだ生きている相手のうち、一番よい相手（skip に入っている相手は選ばない）
+    function pick(skip) {
+      let best = null;
+      for (const k of cands) {
+        if (k.left <= 0 || skip.indexOf(k) >= 0) { continue; }
+        const dist = manhattan(c.x, c.y, k.x, k.y);
+        if (dist > CHASER_RANGE) { continue; }
+        if (!best || k.left < best.left || (k.left === best.left && dist < best.dist)) {
+          best = k;
+          best.dist = dist;
+        }
+      }
+      return best;
+    }
+    let shotCount = CHASE_NORMAL_SHOTS;
+    if (c.burst) { shotCount = CHASE_BURST_SHOTS; }
+    const chosen = [];   // この行動で、追撃の相手に選んだ敵
+    for (let ev = 0; ev < CHASE_PER_ACTION; ev++) {
+      let target = pick(chosen);
+      if (!target) { break; }
+      chosen.push(target);
+      for (let sh = 0; sh < shotCount; sh++) {
+        if (target.left <= 0) {
+          // 相手が倒れたら、残りの弾は別の敵へ
+          target = pick([]);
+          if (!target) { break; }
+        }
+        shots.push({ chaser: c, ref: target.ref, amount: CHASE_DAMAGE });
+        target.left -= CHASE_DAMAGE;
+      }
+    }
+  }
+  return shots;
+}
+
 // 一覧のうち、敵か拠点がいるマスだけ
 function hostileCellsIn(list) {
   return list.filter(function (c) { return isHostileAt(c.x, c.y); });
@@ -1581,12 +1700,24 @@ function hostileCellsIn(list) {
 // range: 赤で出す範囲 / targets: 黄色で光らせる当てられるもの / clickable: クリックで決定できるマス
 function skillInfo(u, mode) {
   const info = { range: [], targets: [], clickable: [] };
-  if (mode === "attack") {
+  // 小技「撃ち逃げ」で撃ったあとは、動くだけ（攻撃も技も使えない）
+  if (u.afterMove) { return info; }
+  if (mode === "attack" && u.role === "chaser") {
+    // 小砲手の通常攻撃：CHASER_RANGE マス以内（自分のマスは除く。壁は越えて届く）
+    info.range = diamondCells(u.x, u.y, CHASER_RANGE).filter(function (c) { return !(c.x === u.x && c.y === u.y); });
+    info.targets = hostileCellsIn(info.range);
+    info.clickable = info.targets;
+  } else if (mode === "attack") {
     info.range = adjacentCells(u);
     info.targets = hostileCellsIn(info.range);
     info.clickable = info.targets;
   } else if (mode === "small") {
-    if (u.role === "breaker") {
+    if (u.role === "chaser") {
+      // 撃ち逃げ：向きのマスならどこを押してもその向きに撃つ（範囲の中は全部貫通）
+      info.range = lineCells(u, CHASER_SHOT_RANGE);
+      info.targets = hostileCellsIn(info.range);
+      info.clickable = info.range;
+    } else if (u.role === "breaker") {
       // 向きのマスならどこを押してもその向きに撃つ（範囲の中は全部貫通）
       info.range = lineCells(u, BIBEAM_RANGE);
       info.targets = hostileCellsIn(info.range);
@@ -1608,7 +1739,11 @@ function skillInfo(u, mode) {
       info.clickable = info.targets;
     }
   } else if (mode === "big") {
-    if (u.role === "breaker") {
+    if (u.role === "chaser") {
+      // 連射：自分にかける（自分のマスを押す）
+      info.range = [{ x: u.x, y: u.y }];
+      info.clickable = info.range;
+    } else if (u.role === "breaker") {
       // 直線上ならどこをクリックしてもその向きに撃つ
       info.range = lineCells(u, boardLongSide());
       info.targets = hostileCellsIn(info.range);
@@ -1783,7 +1918,7 @@ function routeOrigin(u) {
 // 矢印も歩く道も、この中だけを通す（動ける範囲の外は歩けない）
 function reachKeys(u) {
   const o = routeOrigin(u);
-  const move = ROLE_DEFS[u.role].move;
+  const move = moveOf(u);
   const keys = new Set();
   keys.add(cellKey(o.x, o.y));
   const queue = [{ x: o.x, y: o.y, d: 0 }];
@@ -2128,6 +2263,7 @@ function startHitstop(ms) {
 function finishAction(u) {
   u.acted = true;
   u.moved = true;
+  u.afterMove = false;   // 撃ったあとの移動も、ここで終わり
   G.selectedId = -1;
   G.mode = "none";
   G.menuOpen = false;
@@ -2149,12 +2285,13 @@ function skillHits(u, mode, x, y) {
   } else if (mode === "small") {
     if (u.role === "breaker") {
       // 押したマスの向きに、BIBEAM_RANGE マス先まで（壁で止まる）全部
-      const dx = Math.sign(x - u.x);
-      const dy = Math.sign(y - u.y);
-      for (let st = 1; st <= BIBEAM_RANGE; st++) {
-        if (!inBoard(u.x + dx * st, u.y + dy * st)) { break; }
-        if (wallAt(u.x + dx * st, u.y + dy * st)) { break; }
-        addHostile(u.x + dx * st, u.y + dy * st, BIBEAM_DAMAGE, null);
+      for (const c of beamCells(u, Math.sign(x - u.x), Math.sign(y - u.y), BIBEAM_RANGE)) {
+        addHostile(c.x, c.y, BIBEAM_DAMAGE, null);
+      }
+    } else if (u.role === "chaser") {
+      // 撃ち逃げ：押したマスの向きに、CHASER_SHOT_RANGE マス先まで（壁で止まる）全部
+      for (const c of beamCells(u, Math.sign(x - u.x), Math.sign(y - u.y), CHASER_SHOT_RANGE)) {
+        addHostile(c.x, c.y, CHASER_SHOT_DAMAGE, null);
       }
     } else if (u.role === "guard" && GUARD_SMALL_IS_CHARGE) {
       // 突進：道中の敵を吹き飛ばす。fly は飛ぶ先 { toX, toY, moved: 飛ぶマス数, bumped: ぶつかるか }
@@ -2248,15 +2385,11 @@ function hpAfter(ref, hit) {
 function skillEffectCells(u, mode, x, y) {
   if (mode === "small" && u.role === "breaker") {
     // ビビーム：向きの BIBEAM_RANGE マス先まで（壁で止まる）
-    const dx = Math.sign(x - u.x);
-    const dy = Math.sign(y - u.y);
-    const cells = [];
-    for (let st = 1; st <= BIBEAM_RANGE; st++) {
-      if (!inBoard(u.x + dx * st, u.y + dy * st)) { break; }
-      if (wallAt(u.x + dx * st, u.y + dy * st)) { break; }
-      cells.push({ x: u.x + dx * st, y: u.y + dy * st });
-    }
-    return cells;
+    return beamCells(u, Math.sign(x - u.x), Math.sign(y - u.y), BIBEAM_RANGE);
+  }
+  if (mode === "small" && u.role === "chaser") {
+    // 撃ち逃げ：向きの CHASER_SHOT_RANGE マス先まで（壁で止まる）
+    return beamCells(u, Math.sign(x - u.x), Math.sign(y - u.y), CHASER_SHOT_RANGE);
   }
   if (mode === "big" && u.role === "breaker") {
     const dx = Math.sign(x - u.x);
@@ -2307,6 +2440,8 @@ function doSkill(u, mode, x, y) {
   const hits = skillHits(u, mode, x, y);
   // 押し出しで位置が変わる前に、当たる相手を先に確定しておく
   const refs = hits.map(function (h) { return skillRefAt(h); });
+  // 小砲手の追撃（当たる前の盤面で決める。予測と同じ計算）
+  const chase = chasePlan(u, mode, hits);
   // 演出の間に出す立ち絵：攻撃した味方と、狙った敵（押したマスの敵。いなければ当たる敵の1体目）
   let standeeEnemy = enemyAt(x, y);
   if (!standeeEnemy) {
@@ -2328,6 +2463,14 @@ function doSkill(u, mode, x, y) {
   // 行動済みにして選択を外す（盤面の変化は当たった瞬間）
   u.acted = true;
   u.moved = true;
+  // 小技「撃ち逃げ」は、撃ったあとに動ける：行動済みにはせず、ここまでの移動を確定して「撃ったあとの移動」の状態にする
+  const afterMoveSkill = mode === "small" && u.role === "chaser";
+  if (afterMoveSkill) {
+    u.acted = false;
+    u.moved = false;
+    u.moveFrom = null;
+    u.afterMove = true;
+  }
   G.selectedId = -1;
   G.mode = "none";
   G.menuOpen = false;
@@ -2350,6 +2493,15 @@ function doSkill(u, mode, x, y) {
       if (hits.length > 0) {
         timing.totalMs = Math.max(timing.totalMs, timing.impactMs + HP_ANIM_WAIT_MS);
       }
+      // 追撃があるときは、最後の1発のHPが動き終わるまで待たせる
+      if (chase.length > 0) {
+        const lastShotMs = timing.impactMs + CHASE_DELAY_MS + (chase.length - 1) * CHASE_SHOT_GAP_MS;
+        timing.totalMs = Math.max(timing.totalMs, lastShotMs + HP_ANIM_WAIT_MS);
+        for (let i = 0; i < chase.length; i++) {
+          const shot = chase[i];
+          later(timing.impactMs + CHASE_DELAY_MS + i * CHASE_SHOT_GAP_MS, function () { applyChaseShot(shot); });
+        }
+      }
       busyUntil = nowMs() + timing.totalMs;
       later(timing.impactMs, function () {
         applySkillHits(u, mode, x, y, hits, refs);
@@ -2357,13 +2509,36 @@ function doSkill(u, mode, x, y) {
         if (actionStandee === standeeToken && hits.length > 0 && u.role !== "support") { playStandeeHit(); }   // 攻撃された側の立ち絵をのけぞらせる（回復では動かさない）
       });
       // 演出が終わったら止めていた操作を戻して、パネルを更新する
-      later(timing.totalMs, function () { skillRunning = false; });
+      later(timing.totalMs, function () {
+        skillRunning = false;
+        // 撃ち逃げ：演出が終わったら、その小砲手を選び直して、動けるマスを出す
+        if (afterMoveSkill && u.hp > 0 && u.afterMove && G.phase === "player") {
+          G.selectedId = u.id;
+          G.mode = "none";
+          G.menuOpen = false;
+        }
+      });
       // 立ち絵は、演出が終わるか、倒れる演出が流れきるまで出しておく（その間に次の攻撃が始まっていたら触らない）
       later(Math.max(timing.totalMs, timing.impactMs + STANDEE_DEFEAT_MS), function () {
         if (actionStandee === standeeToken) { actionStandee = null; }
       });
     });
   });
+}
+
+// 追撃の1発を当てる（弾の絵を出して、HPを減らす）。相手がもう倒れていたら何もしない
+function applyChaseShot(shot) {
+  const c = shot.chaser;
+  const ref = shot.ref;
+  if (c.hp <= 0 || ref.hp <= 0) { return; }
+  addFx("shot", CHASE_SHOT_MS, { fromX: c.x, fromY: c.y, toX: ref.x, toY: ref.y });
+  ref.hp = Math.max(0, ref.hp - shot.amount);
+  addHitFx(ref.x, ref.y, shot.amount, false);
+  if (ref.hp > 0) {
+    addKnockFx(ref, c.x, c.y);
+  }
+  addLog(ROLE_DEFS[c.role].name + "の追撃 -" + shot.amount);
+  cleanup();
 }
 
 // 技が決まったときのカメラ：味方と当たるもの全部がちょうど入る四角の真ん中を、窓の真ん中に映す
@@ -2416,6 +2591,19 @@ function playSkillLead(u, mode, x, y) {
     // 突進は、盾役そのものが進む（踏み込みの演出は出さない）。動き出した瞬間に当たる
     return { impactMs: 0, totalMs: GUARD_CHARGE_MS };
   }
+  if (u.role === "chaser") {
+    if (mode === "big") {
+      // 連射：光が集まってから、かかる
+      addFx("charge", CHASER_BURST_MS, { x: u.x, y: u.y });
+      return { impactMs: CHASER_BURST_MS, totalMs: CHASER_BURST_MS };
+    }
+    if (mode === "small") {
+      // 撃ち逃げ：ため無しで、撃った瞬間に当たる
+      return { impactMs: 0, totalMs: BIBEAM_FIRE_MS };
+    }
+    // 通常攻撃：踏み込まず、弾が飛ぶ。撃った瞬間に当たる
+    return { impactMs: 0, totalMs: Math.max(CHASE_SHOT_MS, HIT_FLASH_MS) };
+  }
   // 通常攻撃・押し返しは踏み込んでから当たる
   addFx("lunge", LUNGE_MS, { pieceKind: "unit", id: u.id, dx: dx, dy: dy });
   let after = HIT_FLASH_MS;
@@ -2450,6 +2638,15 @@ function applySkillHits(u, mode, x, y, hits, refs) {
   } else if (mode === "attack" && u.role === "breaker") {
     // 隣のマスの奥のふちまでの、短くて細いビーム
     addFx("beam", ATTACK_BEAM_FIRE_MS, { x: u.x, y: u.y, dx: dx, dy: dy, cells: 1, blocked: true, widthRate: ATTACK_BEAM_LINE_RATE });
+  } else if (mode === "big" && u.role === "chaser") {
+    // 連射：このターンの間、追撃が CHASE_BURST_SHOTS 発になる
+    u.burst = true;
+  } else if (mode === "small" && u.role === "chaser") {
+    // 撃ち逃げ：細いビーム
+    addFx("beam", BIBEAM_FIRE_MS, { x: u.x, y: u.y, dx: dx, dy: dy, cells: skillEffectCells(u, mode, x, y).length, blocked: true, widthRate: ATTACK_BEAM_LINE_RATE });
+  } else if (mode === "attack" && u.role === "chaser") {
+    // 通常攻撃：相手まで飛ぶ小さい弾
+    addFx("shot", CHASE_SHOT_MS, { fromX: u.x, fromY: u.y, toX: x, toY: y });
   } else if (isCharge) {
     // ぶつかった敵がいたら、画面を揺らす
     let anyBump = false;
@@ -2533,7 +2730,7 @@ function currentForecast() {
   if (G.mode === "small" && u.role === "guard" && GUARD_SMALL_IS_CHARGE) {
     charge = chargePlan(u, Math.sign(pending.x - u.x), Math.sign(pending.y - u.y));
   }
-  return { unit: u, mode: G.mode, rows: rows, cost: skillCost(G.mode), x: pending.x, y: pending.y, charge: charge };
+  return { unit: u, mode: G.mode, rows: rows, cost: skillCost(G.mode), x: pending.x, y: pending.y, charge: charge, chase: chasePlan(u, G.mode, hits) };
 }
 
 function doWait(u) {
@@ -2914,6 +3111,8 @@ function finishEnemyPhase() {
     u.moved = false;
     u.acted = false;
     u.moveFrom = null;   // 前のターンの移動は戻せない
+    u.afterMove = false; // 撃ったあとの移動は、そのターンだけ
+    u.burst = false;     // 連射は、使ったターンだけ
   }
   G.phase = "player";
   addLog("ターン" + G.turn + " 開始");
@@ -3197,6 +3396,7 @@ function onActionButton(kind) {
   }
   if (kind === "wait") { doWait(u); return; }
   if (kind === "cancel") { G.mode = "none"; return; }
+  if (u.afterMove) { return; }   // 撃ったあとは、攻撃も技も選べない
   // 敵を押して出したコマンド：同じ敵を相手にしたまま、押した技の予測に切り替える（今と同じ技なら何もしない。カメラも動かさない）
   if (menuEnemyCell()) {
     if (G.mode !== kind) {
@@ -3593,7 +3793,7 @@ function drawTargetMarks(u) {
   const wave = (1 - Math.cos(nowMs() / TARGET_MARK_PULSE_MS * Math.PI * 2)) / 2;   // 0〜1を行き来する
   const alpha = TARGET_MARK_MIN_ALPHA + (TARGET_MARK_MAX_ALPHA - TARGET_MARK_MIN_ALPHA) * wave;
   ctx.fillStyle = "rgba(" + COLORS.targetMark + "," + alpha.toFixed(3) + ")";
-  for (const c of adjacentCells(u)) {
+  for (const c of skillInfo(u, "attack").range) {   // 通常攻撃の届くマス（小砲手は遠くまで。撃ったあとの移動中は空）
     if (enemyAt(c.x, c.y) || isBaseAt(c.x, c.y)) {
       ctx.fillRect(c.x * CELL_SIZE, c.y * CELL_SIZE, CELL_SIZE, CELL_SIZE);
     }
@@ -3996,7 +4196,17 @@ function draw() {
       }
       const drawn = unitDrawCenter(sel);
       const goal = cellCenter(sel.x, sel.y);
-      drawAttackFrames(adjacentCells(sel), drawn.cx - goal.cx, drawn.cy - goal.cy);
+      if (sel.role === "chaser") {
+        // 小砲手は届くマスが多いので、1マスずつではなく、外側のふちだけを囲む（歩いている途中は出さない）
+        const reach = skillInfo(sel, "attack").range;
+        if (!walking && reach.length > 0) {
+          const reachKeySet = new Set([cellKey(sel.x, sel.y)]);
+          for (const rc of reach) { reachKeySet.add(cellKey(rc.x, rc.y)); }
+          strokeAreaOutline(reachKeySet, COLORS.attackFrame);
+        }
+      } else {
+        drawAttackFrames(skillInfo(sel, "attack").range, drawn.cx - goal.cx, drawn.cy - goal.cy);
+      }
     }
   }
   // クリックしたパラボラの補給の範囲を水色でぬる
@@ -4065,6 +4275,14 @@ function draw() {
       ctx.beginPath();
       ctx.arc(c.cx, c.cy, radius, 0, Math.PI * 2);
       ctx.fill();
+    }
+    // 連射中の小砲手は、駒のまわりに輪を出す
+    if (u.burst) {
+      ctx.strokeStyle = def.color;
+      ctx.lineWidth = BURST_RING_WIDTH;
+      ctx.beginPath();
+      ctx.arc(c.cx, c.cy, radius + CELL_SIZE * BURST_RING_GAP_RATE, 0, Math.PI * 2);
+      ctx.stroke();
     }
     drawLabelAt(c.cx, c.cy, def.label);
     drawHpBarAt(c.cx, c.cy, u, u.hp, u.maxHp, COLORS.hpBarAlly);
@@ -4324,7 +4542,24 @@ function drawFx() {
     const t = (now - f.start) / f.dur;   // 0〜1の進み具合
     if (t < 0) { continue; }             // まだ始まっていない
     const fade = 1 - t;
-    if (f.kind === "link") {
+    if (f.kind === "shot") {
+      // 小砲手の弾：撃った駒から相手へ、玉が飛び、後ろに線が残る
+      const a = cellCenter(f.fromX, f.fromY);
+      const b = cellCenter(f.toX, f.toY);
+      const hx = a.cx + (b.cx - a.cx) * t;
+      const hy = a.cy + (b.cy - a.cy) * t;
+      ctx.lineCap = "round";
+      ctx.strokeStyle = COLORS.beamCore + fade.toFixed(2) + ")";
+      ctx.lineWidth = CELL_SIZE * CHASE_SHOT_WIDTH_RATE;
+      ctx.beginPath();
+      ctx.moveTo(a.cx, a.cy);
+      ctx.lineTo(hx, hy);
+      ctx.stroke();
+      ctx.fillStyle = COLORS.beamCore + "1)";
+      ctx.beginPath();
+      ctx.arc(hx, hy, CELL_SIZE * CHASE_SHOT_DOT_RATE, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (f.kind === "link") {
       // 送り元から味方へつながる線。伸びる → 光が流れる → 消える
       const a = cellCenter(f.sx, f.sy);
       const b = cellCenter(f.tx, f.ty);
@@ -4521,6 +4756,11 @@ function applyGuideToButton(b, kind) {
 
 // 技の説明文（数値は定数から作るので、調整値を変えると説明も変わる）
 function skillDescription(u, mode) {
+  if (u.role === "chaser") {
+    if (mode === "attack") { return CHASER_RANGE + "マス以内の敵に 威力" + CHASER_ATK; }
+    if (mode === "small") { return "直線" + CHASER_SHOT_RANGE + "マス貫通 威力" + CHASER_SHOT_DAMAGE + " 撃ったあと" + CHASER_AFTER_MOVE + "マス動ける"; }
+    return "このターン 追撃が" + CHASE_BURST_SHOTS + "発になる";
+  }
   if (mode === "attack") {
     return "隣の敵に 威力" + ROLE_DEFS[u.role].atk;
   }
@@ -4623,9 +4863,12 @@ function renderCommandMenu() {
     applyGuideToButton(b, kind);
     menu.appendChild(b);
   }
-  item("attack", "通常攻撃", 0, true);
-  item("small", def.smallName, SMALL_SKILL_COST, u.gauge >= SMALL_SKILL_COST);
-  item("big", def.bigName, BIG_SKILL_COST, u.gauge >= BIG_SKILL_COST);
+  // 撃ち逃げで撃ったあとは、動くだけなので「待機」（その場所で終える）だけ出す
+  if (!u.afterMove) {
+    item("attack", "通常攻撃", 0, true);
+    item("small", def.smallName, SMALL_SKILL_COST, u.gauge >= SMALL_SKILL_COST);
+    item("big", def.bigName, BIG_SKILL_COST, u.gauge >= BIG_SKILL_COST);
+  }
   item("wait", "待機", 0, true);
   menu.style.display = "block";
   positionCommandMenu();
@@ -4687,14 +4930,24 @@ function renderAllyInfo() {
   let state = "未行動";
   if (u.acted) {
     state = "行動済み";
+  } else if (u.afterMove) {
+    state = "撃ったあと：" + CHASER_AFTER_MOVE + "マス動ける（待機で終える）";
   } else if (u.moved) {
     state = "移動済み";
+  }
+  // 小砲手だけの能力（追撃）の説明
+  let passive = "";
+  if (u.role === "chaser") {
+    let shotCount = CHASE_NORMAL_SHOTS;
+    if (u.burst) { shotCount = CHASE_BURST_SHOTS; }
+    passive = '追撃 味方が攻撃を当てた敵が' + CHASER_RANGE + 'マス以内なら -' + CHASE_DAMAGE + '×' + shotCount + '発<br>';
   }
   box.innerHTML =
     '<div class="name">' + def.name + '</div>' +
     'HP ' + hpPanelValue(u, u.hp) + '/' + u.maxHp + '<div class="bar"><div style="width:' + (hpAnimState(u, u.hp).shown / u.maxHp * 100) + '%"></div></div>' +
     'ゲージ ' + shownGauge(u) + gaugeStateText(shownGauge(u)) + '<br>' +
     '移動 ' + def.move + '　攻撃 ' + def.atk + '<br>' +
+    passive +
     '小技 ' + def.smallName + '（' + SMALL_SKILL_COST + '）<br>' +
     '大技 ' + def.bigName + '（' + BIG_SKILL_COST + '）<br>' +
     '<span class="hint">' + state + '</span>';
@@ -5382,6 +5635,36 @@ function renderForecast() {
     if (fc.rows[0].push) {
       right += '<div>当たった敵を押し出す</div>';
     }
+  }
+  // 小砲手の追撃：相手ごとに、追撃のダメージと、追撃こみの残りHPを出す
+  if (fc.chase.length > 0) {
+    const chased = [];   // [{ ref, name, total, before: 追撃の前のHP, after: 追撃のあとのHP }]
+    for (const shot of fc.chase) {
+      let entry = null;
+      for (const e of chased) {
+        if (e.ref === shot.ref) { entry = e; }
+      }
+      if (!entry) {
+        let afterMain = shot.ref.hp;
+        for (const r of fc.rows) {
+          if (r.ref === shot.ref) { afterMain = r.after; }
+        }
+        entry = { ref: shot.ref, name: nameOf(shot.ref), total: 0, before: afterMain, after: afterMain };
+        chased.push(entry);
+      }
+      entry.total += shot.amount;
+      entry.after -= shot.amount;
+    }
+    for (const e of chased) {
+      right += '<div>' + ROLE_DEFS.chaser.name + 'の追撃 -' + e.total + '　' + e.name + ' HP ' + e.before + ' → ' + Math.max(0, e.after);
+      if (e.after <= 0) {
+        right += '　<span class="ko">撃破</span>';
+      }
+      right += '</div>';
+    }
+  }
+  if (fc.mode === "big" && u.role === "chaser") {
+    right = '<div class="name">このターン、追撃が' + CHASE_BURST_SHOTS + '発になる</div>';
   }
   right += '<div class="hint">' + forecastHintText() + '<button id="btnForecastCancel">取り消し</button></div>';
   boxA.innerHTML = left;
