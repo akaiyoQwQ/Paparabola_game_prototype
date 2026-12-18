@@ -2604,11 +2604,12 @@ function doSkill(u, mode, x, y) {
       }
       // 追撃があるときは、最後の1発のHPが動き終わるまで待たせる
       if (chase.length > 0) {
-        const lastShotMs = timing.impactMs + CHASE_DELAY_MS + (chase.length - 1) * CHASE_SHOT_GAP_MS;
+        // 最後の弾が届く時刻（撃つ時刻＋弾が飛ぶ時間）
+        const lastShotMs = timing.impactMs + CHASE_DELAY_MS + (chase.length - 1) * CHASE_SHOT_GAP_MS + CHASE_SHOT_MS;
         timing.totalMs = Math.max(timing.totalMs, lastShotMs + HP_ANIM_WAIT_MS);
         for (let i = 0; i < chase.length; i++) {
           const shot = chase[i];
-          later(timing.impactMs + CHASE_DELAY_MS + i * CHASE_SHOT_GAP_MS, function () { applyChaseShot(shot); });
+          later(timing.impactMs + CHASE_DELAY_MS + i * CHASE_SHOT_GAP_MS, function () { fireChaseShot(shot); });
         }
       }
       busyUntil = nowMs() + timing.totalMs;
@@ -2635,15 +2636,22 @@ function doSkill(u, mode, x, y) {
   });
 }
 
-// 追撃の1発を当てる（弾の絵を出して、HPを減らす）。相手がもう倒れていたら何もしない
-function applyChaseShot(shot) {
+// 追撃の1発を撃つ：小砲手の駒が光り、「追撃！」と出て、弾が飛び出す。弾が届いたとき（CHASE_SHOT_MS 後）に当たる
+// 相手がもう倒れていたら何もしない
+function fireChaseShot(shot) {
   const c = shot.chaser;
   const ref = shot.ref;
   if (c.hp <= 0 || ref.hp <= 0) { return; }
   addFx("shot", CHASE_SHOT_MS, { fromX: c.x, fromY: c.y, toX: ref.x, toY: ref.y });
-  // 小砲手の駒を光らせて、頭の上に「追撃！」と出す
   addFx("flash", CHASE_FLASH_MS, { x: c.x, y: c.y });
   addFx("popup", CHASE_TEXT_MS, { x: c.x, y: c.y, text: CHASE_TEXT, color: COLORS.popupChase, fontRate: CHASE_TEXT_FONT_RATE });
+  later(CHASE_SHOT_MS, function () { hitChaseShot(shot); });
+}
+// 追撃の弾が届いた：HPを減らして、命中の演出を出す。これで倒れたら、ここで撃破の演出が出る（cleanup の中）
+function hitChaseShot(shot) {
+  const c = shot.chaser;
+  const ref = shot.ref;
+  if (ref.hp <= 0) { return; }
   startHitstop(HITSTOP_CHASE_MS);
   addShake(SHAKE_CHASE_PX);
   ref.hp = Math.max(0, ref.hp - shot.amount);
