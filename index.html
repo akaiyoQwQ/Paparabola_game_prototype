@@ -402,7 +402,7 @@ const WIN_RULE = {
   base: "base",               // 敵拠点を壊したら勝ち
   boss: "boss",               // 特定の敵（ボス）を倒したら勝ち（枠だけ。まだ作っていないので、ステージには使わない）
 };
-const SKILL_READY_HINT_TEXT = "ゲージがたまった！コマンドの小技「ビビーム」が撃てる（直線2マスを貫通）";   // 技が撃てるようになったときの案内（skillHint のステージで出す）
+const SKILL_READY_HINT_TEXT = "ゲージがたまった！コマンドの小技「ビビーム」が撃てる（直線" + BIBEAM_RANGE + "マスを貫通）";   // 技が撃てるようになったときの案内（skillHint のステージで出す）
 const FIRST_CLASH_ATTACK_REACH = 1;   // 通常攻撃が届く距離（となりのマス）
 const FIRST_CLASH_MAX_STEPS = BREAKER_MOVE + FIRST_CLASH_ATTACK_REACH;   // ステージ作りの決まり：砲手から一番近い敵までの歩数はこれ以下にする（1ターン目に必ずぶつかるように。検証で測る）
 const OFF_BOARD = { x: -99, y: -99 };          // 使わない拠点を置く盤面の外の位置
@@ -415,6 +415,12 @@ const ARRIVE_STEP_MS = 60;                     // 盤面の外から駆けこむ
 const IDLE_POLL_MS = 50;                       // 演出が終わるのを待つときに、終わったかを見に行く間隔
 // ----- 守る味方と、出会いの会話（3章の小砲手）。ステージの表の protectRole / meetRole に書く -----
 const MEET_DISTANCE = 1;                       // ほかの味方がこの歩数まで近づいたら、出会いの会話を出す（1 はとなり）
+
+// ----- その都度の案内（要素が初めて必要になったときに、画面の上へ短い説明を1つ出す。操作は止めない） -----
+const HINT_ENABLED = true;                     // その都度の案内を出すか（false にすると、案内なしで遊べる）
+const HINT_MIN_SHOW_MS = 2500;                 // 案内を、最低これだけは出しておく時間（この間は、次の案内に切り替えない）
+const HINT_CHECK_MS = 200;                     // 案内の条件を見に行く間隔
+const HINT_BASE_NEAR_STEPS = 1;                // 敵が自拠点にこの歩数まで近づいたら、「自拠点が壊されても負け」の案内を出す（1 はとなり）
 
 // ----- 物語の文章 -----
 const STORY_ENABLED = true;                    // 文章を出すか（false にすると、文章なしで今までどおり遊べる）
@@ -1239,6 +1245,8 @@ const STAGE_ORDER = ["tutorial", "a1", "a2", "a3", "tutorial2", "a4"];
 // ゲームの状態
 // =====================================================================
 let G = null;        // 現在のゲーム状態
+const clearedStages = new Set();   // 一度クリアしたステージの名前（ページを開いている間だけ覚える。クリアしたステージでは、その都度の案内を出さない）
+let hintCheckedAt = 0;             // その都度の案内の条件を、最後に見た本当の時刻
 let fx = [];         // 表示中のエフェクト { kind, start, dur, ... }（見た目だけで、盤面の状態は変えない）
 let busyUntil = 0;   // この時刻まではエフェクト中なので操作を受け付けない
 let zoomPunch = null;   // 命中の瞬間のカメラの寄り { startReal: 始まった本当の時刻, x, y: 寄る先のマス, rate: 一番寄ったときの倍率 }
@@ -1287,6 +1295,12 @@ function newGame(stage) {
     mode: "none",           // none / attack / small / big / parabola
     menuOpen: false,        // 選択中の味方のコマンドメニューを出しているか
     spawnCounter: 0,        // 湧いた回数（spawnTypes の何番目を出すか）
+    hint: null,             // 今出しているその都度の案内 { def:案内の表の1つ, glow:光らせるもの, since:出した本当の時刻, turn:出したターン }
+    hintsDone: new Set(),   // もう出し終えた案内の名前（このステージを始めてから）
+    hintLog: [],            // 出した案内の記録 { id, turn }（確認用）
+    hintsOff: clearedStages.has(st),   // このステージで案内を出さないか（一度クリアしたステージは出さない）
+    usedSkills: new Set(),  // 使った攻撃や技（「役:種類」。例 "guard:small"）。案内を「使ったら消す」のに使う
+    chaseFired: false,      // 追撃が1回でも出たか
     arrived: false,         // 途中で加わる味方が、もう入ってきたか（arrive のあるステージ）
     arriving: false,        // 途中で加わる味方が、入ってくる演出の途中か（その間は操作を止める）
     loseReason: "",         // 負けた理由（結果の画面に出す）
@@ -1911,9 +1925,319 @@ function startArrival() {
       u.moved = false;
       u.moveFrom = null;
       u.gauge = UNIT_GAUGE_START;
+      G.usedSkills.delete(u.role + ":small");   // 入ってきたときの小技は、自分で使った数に入れない（その都度の案内を、あとで出すため）
       playStageStory("arrive", null);
     });
   });
+}
+
+// =====================================================================
+// その都度の案内
+// 要素が初めて必要になったときに、短い説明を1つだけ画面の上に出す（手順どおりに操作させるステージでは出さない）
+//  ・案内は操作を止めない。関係するマスやコマンドを光らせる
+//  ・その要素を使うか、味方のターンが終わるか、HINT_MIN_SHOW_MS たってから次の案内の条件が来たら、消える
+//  ・同時にいくつも条件が来たら、表の上にあるものを先に出す
+// =====================================================================
+
+// その役の、生きている味方（いなければ null）
+function hintUnit(role) {
+  for (const u of G.units) {
+    if (u.hp > 0 && u.role === role) { return u; }
+  }
+  return null;
+}
+// 行動していない味方で、ゲージが cost 以上の味方（role が空なら、どの役でも。いなければ null）
+function hintUnitWithGauge(role, cost) {
+  for (const u of G.units) {
+    if (u.hp <= 0 || u.acted || u.afterMove || u.gauge < cost) { continue; }
+    if (role === "" || u.role === role) { return u; }
+  }
+  return null;
+}
+// 光らせるものを作る。cell：光らせるマス（なければ null）。button：光らせるコマンド（なければ ""）。role：そのコマンドを光らせる役
+function hintGlow(cell, button, role) {
+  return { cell: cell, button: button, role: role };
+}
+// 案内の表（上にあるほど先に出す）
+//  id        : 名前
+//  stages    : 出すステージ（null なら、手順どおりに操作させるステージ以外の全部）
+//  untilUsed : true なら、その要素を使うまで、次のターンにもまた出す（false なら1回だけ）
+//  text      : 文（数値は定数から作る）
+//  when      : 今出す条件を満たしていれば、光らせるもの（hintGlow）を返す。満たしていなければ null
+//  used      : その要素をもう使ったか（true になったら消して、もう出さない。出す前から true なら、最初から出さない）
+//  over      : （あれば）今の案内を消す、その場かぎりの条件（選ぶのをやめた・行動を終えた、など）
+const HINTS = [
+  {
+    id: "baseDanger", stages: null, untilUsed: false,
+    text: function () { return "自拠点が壊されても負け。近づく敵を先に倒そう"; },
+    when: function () {
+      if (!G.hasPlayerBase) { return null; }
+      for (const e of G.enemies) {
+        if (e.hp > 0 && manhattan(e.x, e.y, G.playerBase.x, G.playerBase.y) <= HINT_BASE_NEAR_STEPS) {
+          return hintGlow({ x: G.playerBase.x, y: G.playerBase.y }, "", "");
+        }
+      }
+      return null;
+    },
+    used: function () { return false; },
+  },
+  {
+    id: "protect", stages: null, untilUsed: false,
+    text: function () { return ROLE_DEFS[G.def.protectRole].name + "が倒されたら負け。味方のほうへ逃がそう"; },
+    when: function () {
+      const u = protectedUnit();
+      if (!u || G.turn !== 1) { return null; }
+      return hintGlow({ x: u.x, y: u.y }, "", "");
+    },
+    used: function () { return false; },
+  },
+  {
+    id: "guardRole", stages: ["a2"], untilUsed: false,
+    text: function () { return "盾役は打たれ強い（HP" + GUARD_HP + "）。前に出して、砲手を守ろう"; },
+    when: function () {
+      const u = hintUnit("guard");
+      if (!u || u.acted) { return null; }
+      return hintGlow({ x: u.x, y: u.y }, "", "");
+    },
+    used: function () { return false; },
+    over: function () {
+      const u = hintUnit("guard");
+      return !u || u.acted;
+    },
+  },
+  {
+    id: "hp", stages: ["a1"], untilUsed: false,
+    text: function () { return "敵に殴られてHPが減った。0になると倒れる"; },
+    when: function () {
+      for (const u of G.units) {
+        if (u.hp > 0 && u.hp < u.maxHp) { return hintGlow({ x: u.x, y: u.y }, "", ""); }
+      }
+      return null;
+    },
+    used: function () { return false; },
+  },
+  {
+    id: "wait", stages: ["a1"], untilUsed: false,
+    text: function () { return "敵に届かないときは「待機」で、その場所に止まる（決めないと元の場所へ戻る）"; },
+    when: function () {
+      // 動かした先から、通常攻撃も小技も当てられないとき
+      const u = selectedUnit();
+      if (!u || u.acted || !u.moveFrom) { return null; }
+      if (skillInfo(u, "attack").targets.length > 0) { return null; }
+      if (u.gauge >= SMALL_SKILL_COST && skillInfo(u, "small").targets.length > 0) { return null; }
+      return hintGlow(null, "wait", u.role);
+    },
+    used: function () { return false; },
+    over: function () {
+      const u = selectedUnit();
+      return !u || u.acted || !u.moveFrom;
+    },
+  },
+  {
+    id: "skillReady", stages: null, untilUsed: true,
+    text: function () { return SKILL_READY_HINT_TEXT; },
+    when: function () {
+      // ステージの表で skillHint を付けたステージだけ（技を初めて使うステージ）
+      const u = hintUnitWithGauge("breaker", SMALL_SKILL_COST);
+      if (!u || G.def.skillHint !== true) { return null; }
+      return hintGlow({ x: u.x, y: u.y }, "small", "breaker");
+    },
+    used: function () { return G.usedSkills.has("breaker:small"); },
+  },
+  {
+    id: "guardCharge", stages: ["a2"], untilUsed: true,
+    text: function () { return "盾役の小技「" + ROLE_DEFS.guard.smallName + "」が撃てる。" + GUARD_CHARGE_DISTANCE + "マス進んで、道中の敵を吹き飛ばす"; },
+    when: function () {
+      const u = hintUnitWithGauge("guard", SMALL_SKILL_COST);
+      if (!u) { return null; }
+      return hintGlow({ x: u.x, y: u.y }, "small", "guard");
+    },
+    used: function () { return G.usedSkills.has("guard:small"); },
+  },
+  {
+    id: "chaserSmall", stages: ["a3"], untilUsed: true,
+    text: function () { return "小砲手の小技「" + ROLE_DEFS.chaser.smallName + "」が撃てる。撃ったあとに" + CHASER_AFTER_MOVE + "マス動ける"; },
+    when: function () {
+      const u = hintUnitWithGauge("chaser", SMALL_SKILL_COST);
+      if (!u) { return null; }
+      return hintGlow({ x: u.x, y: u.y }, "small", "chaser");
+    },
+    used: function () { return G.usedSkills.has("chaser:small"); },
+  },
+  {
+    id: "big", stages: null, untilUsed: false,
+    text: function () { return "ゲージ" + BIG_SKILL_COST + "で大技が撃てる。使わずにためておくのも手"; },
+    when: function () {
+      const u = hintUnitWithGauge("", BIG_SKILL_COST);
+      if (!u) { return null; }
+      return hintGlow({ x: u.x, y: u.y }, "big", u.role);
+    },
+    used: function () {
+      for (const key of G.usedSkills) {
+        if (key.indexOf(":big") >= 0) { return true; }
+      }
+      return false;
+    },
+  },
+  {
+    id: "chaserRange", stages: ["a3"], untilUsed: false,
+    text: function () {
+      // 一番近い距離と一番遠い距離が同じなら「ちょうど○マス先」、ちがえば「○〜○マス先」
+      let reach = "ちょうど" + CHASER_ATK_RANGE_MAX + "マス先";
+      if (CHASER_ATK_RANGE_MIN !== CHASER_ATK_RANGE_MAX) {
+        reach = CHASER_ATK_RANGE_MIN + "〜" + CHASER_ATK_RANGE_MAX + "マス先";
+      }
+      return "小砲手は、" + reach + "の敵だけ撃てる。となりの敵は撃てない";
+    },
+    when: function () {
+      const u = selectedUnit();
+      if (!u || u.role !== "chaser" || u.acted) { return null; }
+      return hintGlow(null, "attack", "chaser");
+    },
+    used: function () { return G.usedSkills.has("chaser:attack"); },
+  },
+  {
+    id: "chase", stages: ["a3"], untilUsed: false,
+    text: function () { return "味方が攻撃した敵が、小砲手の" + CHASE_RANGE + "マス以内にいると、小砲手が追撃する"; },
+    when: function () {
+      // 小砲手の追撃が届く敵のうち、ほかの味方がこのターンに殴りに行ける（動いてとなりに立てる距離の）敵
+      const c = hintUnit("chaser");
+      if (!c) { return null; }
+      for (const e of G.enemies) {
+        if (e.hp <= 0 || manhattan(c.x, c.y, e.x, e.y) > CHASE_RANGE) { continue; }
+        for (const u of G.units) {
+          if (u === c || u.hp <= 0 || u.acted) { continue; }
+          if (manhattan(u.x, u.y, e.x, e.y) <= moveOf(u) + 1) { return hintGlow({ x: e.x, y: e.y }, "", ""); }
+        }
+      }
+      return null;
+    },
+    used: function () { return G.chaseFired; },
+  },
+  {
+    id: "remove", stages: ["a1"], untilUsed: false,
+    text: function () { return "行動を選ぶまでは、何度でも動き直せる"; },
+    when: function () {
+      const u = selectedUnit();
+      if (!u || u.acted || !u.moveFrom || G.turn !== 1) { return null; }
+      return hintGlow(null, "", "");
+    },
+    used: function () { return false; },
+    over: function () {
+      const u = selectedUnit();
+      return !u || u.acted;
+    },
+  },
+  {
+    id: "gauge", stages: ["a1"], untilUsed: false,
+    text: function () { return "ゲージが" + PLAYER_BASE_CHARGE_PER_TURN + "たまった。毎ターン" + PLAYER_BASE_CHARGE_PER_TURN + "ずつたまる。" + SMALL_SKILL_COST + "で小技が撃てる"; },
+    when: function () {
+      const u = hintUnit("breaker");
+      if (!u || G.turn < 2 || u.gauge <= 0 || u.gauge >= SMALL_SKILL_COST) { return null; }
+      return hintGlow({ x: u.x, y: u.y }, "", "");
+    },
+    used: function () { return false; },
+  },
+  {
+    id: "enemyRange", stages: ["a1"], untilUsed: false,
+    text: function () { return "敵をタップすると、動ける範囲と攻撃の届く範囲が見える"; },
+    when: function () {
+      // 先頭の味方に一番近い敵を光らせる
+      const u = hintUnit("breaker");
+      if (!u || G.turn !== 1) { return null; }
+      const e = nearestEnemy(u);
+      if (!e) { return null; }
+      return hintGlow({ x: e.x, y: e.y }, "", "");
+    },
+    used: function () { return rangeEnemyId !== -1; },
+  },
+];
+// 今のステージで、その案内を出すか（出すステージの決まり・もう出し終えたか）
+function hintAllowed(h) {
+  if (G.hintsDone.has(h.id)) { return false; }
+  // 案内が出ていない間に、もうその要素を使っていたら、出し終えにする
+  if (h.used()) {
+    G.hintsDone.add(h.id);
+    return false;
+  }
+  if (h.stages === null) { return true; }
+  return h.stages.indexOf(G.stage) >= 0;
+}
+// 次に出す案内（skip の案内は除く）。返すのは { def, glow }。なければ null
+function nextHint(skip) {
+  for (const h of HINTS) {
+    if (h === skip || !hintAllowed(h)) { continue; }
+    const glow = h.when();
+    if (glow) { return { def: h, glow: glow }; }
+  }
+  return null;
+}
+// その都度の案内を使わないステージか（切ってある・手順どおりに操作させる・一度クリアした）
+function hintsDisabled() {
+  return !HINT_ENABLED || isGuided() || G.hintsOff;
+}
+// 今出している案内の文（なければ空）
+function currentHintText() {
+  if (!G.hint) { return ""; }
+  return G.hint.def.text();
+}
+// 今の案内が光らせるマス（なければ null）
+function hintGlowCell() {
+  if (!G.hint) { return null; }
+  return G.hint.glow.cell;
+}
+// 今の案内が、選んでいる味方のそのコマンドを光らせるか
+function hintGlowsButton(kind) {
+  if (!G.hint || G.hint.glow.button !== kind) { return false; }
+  const u = selectedUnit();
+  return u !== null && u.role === G.hint.glow.role;
+}
+// 毎フレーム：案内を出す・消す・切り替える（条件を見るのは HINT_CHECK_MS ごと）
+function hintTick() {
+  if (!G) { return; }
+  // 勝ったステージは覚えておく（次に遊ぶときは案内を出さない）
+  if (G.phase === "win") { clearedStages.add(G.stage); }
+  // 味方のターンでなければ、出している案内は消す
+  if (hintsDisabled() || G.phase !== "player") {
+    if (G.hint) {
+      G.hint = null;
+      refreshUIIfReady();
+    }
+    return;
+  }
+  const now = realMs();
+  if (now - hintCheckedAt < HINT_CHECK_MS) { return; }
+  hintCheckedAt = now;
+  if (isBusy()) { return; }   // 演出や文章の間は、そのまま待つ
+  if (G.hint) {
+    const h = G.hint.def;
+    let end = false;
+    if (h.used()) {
+      // 使ったら消して、もう出さない
+      end = true;
+      G.hintsDone.add(h.id);
+    } else if (G.turn !== G.hint.turn) {
+      end = true;
+    } else if (h.over && h.over()) {
+      end = true;   // その場かぎりの条件で消す
+    } else if (now - G.hint.since >= HINT_MIN_SHOW_MS && nextHint(h)) {
+      end = true;   // 十分出したあとで、次の案内の条件が来た
+    }
+    if (!end) {
+      // 光らせるものを、今の盤面に合わせ直す（条件から外れた間は、前のものを光らせたまま）
+      const glow = h.when();
+      if (glow) { G.hint.glow = glow; }
+      return;
+    }
+    G.hint = null;
+  }
+  const next = nextHint(null);
+  if (next) {
+    G.hint = { def: next.def, glow: next.glow, since: now, turn: G.turn };
+    if (!next.def.untilUsed) { G.hintsDone.add(next.def.id); }   // 1回だけの案内は、出した時点で出し終え
+    G.hintLog.push({ id: next.def.id, turn: G.turn });
+  }
+  refreshUIIfReady();
 }
 
 // =====================================================================
@@ -2107,11 +2431,15 @@ function tutorialGuideButton() {
 function tutorialText() {
   if (isTutorial2()) { return tutorial2Text(); }
   const second = G.tutRound > 0;
+  // 敵に殴られたあとは、HPの説明を先に付ける
+  let hpNote = "";
+  const tutUnit = tutorialUnit();
+  if (tutUnit && tutUnit.hp < tutUnit.maxHp) { hpNote = "敵に殴られてHPが減った。0になると倒れる。"; }
   if (G.tutStep === "move") {
-    if (second) { return "光っているマスまで動かそう"; }
+    if (second) { return hpNote + "光っているマスまで動かそう"; }
     return "光っているマスをタップして、砲を動かそう";
   }
-  if (G.tutStep === "attackBtn") { return "「通常攻撃」を押そう"; }
+  if (G.tutStep === "attackBtn") { return hpNote + "「通常攻撃」を押そう"; }
   if (G.tutStep === "target") { return "光っている敵をタップしよう。戦闘予測が出ます"; }
   if (G.tutStep === "confirm") { return "もう一度タップで攻撃！"; }
   if (G.tutStep === "wait") {
@@ -3344,6 +3672,7 @@ function doSkill(u, mode, x, y) {
   standeeLead += cutinMsOf(mode);
   actionStandee = { ally: u, enemy: standeeEnemy, allyActs: true, fireStart: nowMs() + standeeLead, fired: false, shownSrc: "" };
   const standeeToken = actionStandee;
+  G.usedSkills.add(u.role + ":" + mode);   // その都度の案内を「使ったら消す」ための記録
   u.gauge -= skillCost(mode);
   let costText = "";
   if (skillCost(mode) > 0) {
@@ -3426,6 +3755,7 @@ function fireChaseShot(shot) {
   const c = shot.chaser;
   const ref = shot.ref;
   if (c.hp <= 0 || ref.hp <= 0) { return; }
+  G.chaseFired = true;   // その都度の案内（追撃の説明）を消すための記録
   addFx("shot", CHASE_SHOT_MS, { fromX: c.x, fromY: c.y, toX: ref.x, toY: ref.y });
   addFx("flash", CHASE_FLASH_MS, { x: c.x, y: c.y });
   addFx("popup", CHASE_TEXT_MS, { x: c.x, y: c.y, text: CHASE_TEXT, color: COLORS.popupChase, fontRate: CHASE_TEXT_FONT_RATE });
@@ -5477,8 +5807,14 @@ function drawUnitGauge(u, c) {
 
 // チュートリアルで光らせるマスに、点滅する枠を描く
 function drawGuideCell() {
-  if (!isGuided() || G.phase !== "player" || isBusy()) { return; }
-  const c = tutorialGuideCell();
+  if (G.phase !== "player" || isBusy()) { return; }
+  // 手順どおりに操作させるステージは手順のマス、ほかのステージは、その都度の案内のマス
+  let c = null;
+  if (isGuided()) {
+    c = tutorialGuideCell();
+  } else {
+    c = hintGlowCell();
+  }
   if (!c) { return; }
   const wave = (1 - Math.cos(nowMs() / GUIDE_PULSE_MS * Math.PI * 2)) / 2;   // 0〜1を行き来する
   ctx.globalAlpha = GUIDE_MIN_ALPHA + (1 - GUIDE_MIN_ALPHA) * wave;
@@ -5837,7 +6173,13 @@ function makeButton(html, enabled, active, onClick) {
 
 // チュートリアルで、案内するボタンだけ光らせ、それ以外は押せなくする
 function applyGuideToButton(b, kind) {
-  if (!isGuided()) { return; }
+  if (!isGuided()) {
+    // その都度の案内：関係するコマンドを光らせる（押せるかどうかは変えない）
+    if (hintGlowsButton(kind) && !b.disabled) {
+      b.classList.add("guideOn");
+    }
+    return;
+  }
   if (tutorialGuideButton() === kind && !isBusy()) {
     b.classList.add("guideOn");
     b.disabled = false;
@@ -6434,22 +6776,15 @@ function renderResult() {
 }
 
 // ----- チュートリアルの指示文 -----
-// 技が撃てる案内を出すか：案内を出すステージで、まだ行動していない味方に、小技のゲージがたまっているとき
-function skillHintVisible() {
-  if (G.def.skillHint !== true || G.phase !== "player") { return false; }
-  for (const u of G.units) {
-    if (u.hp > 0 && !u.acted && u.gauge >= SMALL_SKILL_COST) { return true; }
-  }
-  return false;
-}
 function renderGuide() {
   const guide = $("guide");
   if (isGuided() && !isBusy() && tutorialText() !== "" && G.phase === "player") {
     guide.textContent = tutorialText();
     guide.style.fontSize = GUIDE_TEXT_FONT + "px";
     guide.style.display = "block";
-  } else if (!isGuided() && !isBusy() && skillHintVisible()) {
-    guide.textContent = SKILL_READY_HINT_TEXT;
+  } else if (!isGuided() && !isBusy() && G.phase === "player" && currentHintText() !== "") {
+    // その都度の案内（技が撃てる案内も、この表の1つ）
+    guide.textContent = currentHintText();
     guide.style.fontSize = GUIDE_TEXT_FONT + "px";
     guide.style.display = "block";
   } else {
@@ -7003,6 +7338,7 @@ function loop() {
   tickStory();
   tickStoryMotion();
   storyEventTick();
+  hintTick();
   autoEndTick();
   edgeScroll();
   draw();
