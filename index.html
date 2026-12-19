@@ -113,6 +113,20 @@
   #helpText { font-size: calc(13px * var(--ui)); line-height: 1.8; text-align: left; max-width: 90%; color: #cfd3e0; }
   #debugLog { position: absolute; left: 0; top: 0; width: 60%; max-height: 50%; overflow-y: auto; z-index: 30; display: none;
               background: rgba(0,0,0,.8); color: #9f9; font: calc(11px * var(--ui))/1.4 monospace; padding: calc(4px * var(--ui)) calc(6px * var(--ui)); pointer-events: none; }
+  /* ===== 物語の文章 ===== */
+  /* 暗い画面いっぱいの文章（章の始まりと終わり）。大きさ・色・出入りの時間はJSの定数から入れる */
+  #storyScreen { position: absolute; inset: 0; z-index: 40; display: none; flex-direction: column; justify-content: center; cursor: pointer; opacity: 0; user-select: none; }
+  #storyLines { margin: 0 auto; color: #dfe2ea; }
+  #storyLines p { margin: 0; min-height: 1em; }
+  /* 画面下の会話の枠（ステージの中の出来事）。盤面は見せたままで、画面全体を覆う透明の層がクリックを受ける */
+  #talkLayer { position: absolute; inset: 0; z-index: 39; display: none; cursor: pointer; user-select: none; }
+  #talkBox { position: absolute; box-sizing: border-box; display: flex; align-items: stretch; background: rgba(12,14,20,0.94); border: calc(2px * var(--ui)) solid #555b72; border-radius: calc(8px * var(--ui)); overflow: hidden; }
+  #talkFace { flex: 0 0 auto; display: flex; align-items: center; justify-content: center; font-weight: bold; color: #10131a; overflow: hidden; }
+  #talkFace img { width: 100%; height: 100%; object-fit: contain; }
+  #talkBody { flex: 1 1 auto; padding: calc(10px * var(--ui)) calc(16px * var(--ui)); color: #e8e8ee; }
+  #talkName { font-weight: bold; margin-bottom: calc(4px * var(--ui)); }
+  .storyHint { position: absolute; right: calc(16px * var(--ui)); bottom: calc(10px * var(--ui)); font-size: calc(12px * var(--ui)); color: #9aa0b4; visibility: hidden; }
+  .storySkip { position: absolute; right: calc(16px * var(--ui)); top: calc(16px * var(--ui)); z-index: 1; }
 </style>
 </head>
 <body>
@@ -129,6 +143,7 @@
     </div>
     <div class="overlay" id="resultOverlay">
       <div class="overlayTitle" id="resultTitle"></div>
+      <div class="overlaySub" id="resultReason"></div>
       <button id="btnNext">次へ</button>
       <button id="btnRetry">もう一度</button>
       <button id="btnResultSelect">ステージ選択</button>
@@ -169,6 +184,21 @@
   </div>
   <!-- ターン終了ボタン：下の段で、パラボラ置き場の右（位置はJSの placeTray で決める） -->
   <button id="btnEnd">ターン終了</button>
+  <!-- 物語の文章：暗い画面いっぱいの文章 -->
+  <div id="storyScreen">
+    <div id="storyLines"></div>
+    <div class="storyHint" id="storyHint"></div>
+    <button class="storySkip" id="btnStorySkip"></button>
+  </div>
+  <!-- 物語の文章：画面下の会話の枠 -->
+  <div id="talkLayer">
+    <div id="talkBox">
+      <div id="talkFace"></div>
+      <div id="talkBody"><div id="talkName"></div><div id="talkText"></div></div>
+      <div class="storyHint" id="talkHint"></div>
+    </div>
+    <button class="storySkip" id="btnTalkSkip"></button>
+  </div>
 </div>
 <div id="dragGhost">◡</div>
 
@@ -368,6 +398,132 @@ const SKILL_READY_HINT_TEXT = "ゲージがたまった！コマンドの小技�
 const FIRST_CLASH_ATTACK_REACH = 1;   // 通常攻撃が届く距離（となりのマス）
 const FIRST_CLASH_MAX_STEPS = BREAKER_MOVE + FIRST_CLASH_ATTACK_REACH;   // ステージ作りの決まり：砲手から一番近い敵までの歩数はこれ以下にする（1ターン目に必ずぶつかるように。検証で測る）
 const OFF_BOARD = { x: -99, y: -99 };          // 使わない拠点を置く盤面の外の位置
+
+// ----- 途中で加わる味方（2章の盾役）。ステージの表の arrive に書く -----
+const GUARD_ARRIVE_TURN = 2;                   // 盾役が入ってくるターン（そのターンの始め）
+const GUARD_ARRIVE_DIR = { x: 0, y: 1 };       // 入ってくる向き（上から下へ）。この向きで入れないときは、ほかの向きを使う
+const GUARD_ARRIVE_FROM = { x: 3, y: 0 };      // 突進する相手が見つからないときに、入ってくるマス（ふさがっていたら一番近い空きマス）
+const ARRIVE_STEP_MS = 60;                     // 盤面の外から駆けこむときに、1マス進む時間（ふだんの移動より速い）
+const IDLE_POLL_MS = 50;                       // 演出が終わるのを待つときに、終わったかを見に行く間隔
+// ----- 守る味方と、出会いの会話（3章の小砲手）。ステージの表の protectRole / meetRole に書く -----
+const MEET_DISTANCE = 1;                       // ほかの味方がこの歩数まで近づいたら、出会いの会話を出す（1 はとなり）
+
+// ----- 物語の文章 -----
+const STORY_ENABLED = true;                    // 文章を出すか（false にすると、文章なしで今までどおり遊べる）
+const STORY_FONT_PX = 22;                      // 暗い画面の文字の大きさ（px。UI_SCALE倍して使う）
+const STORY_LINE_GAP_PX = 16;                  // 暗い画面の、文と文の間（px。UI_SCALE倍して使う）
+const STORY_LINE_HEIGHT = 1.7;                 // 暗い画面の行の高さ（文字の大きさに対する比率。1つの文が折り返したときの行の間）
+const STORY_WIDTH_RATE = 0.62;                 // 暗い画面の文章の幅（画面の幅に対する比率）
+const STORY_PAGE_LINES = 8;                    // 暗い画面に同時に出す文の数（これを超えたら、画面を消して続きを出す）
+const STORY_CHAR_MS = 28;                      // 1文字が出る時間（0 で一度に全部出す）
+const STORY_FADE_MS = 400;                     // 暗い画面が出入りする時間
+const STORY_BG_COLOR = "rgba(8,9,12,0.97)";    // 暗い画面の色
+const TALK_BOX_HEIGHT_RATE = 0.2;              // 会話の枠の高さ（画面の高さに対する比率）
+const TALK_BOX_SIDE_RATE = 0.14;               // 会話の枠の左右のすき間（画面の幅に対する比率）
+const TALK_BOX_BOTTOM_PX = 24;                 // 会話の枠の下のすき間（px）
+const TALK_FONT_PX = 19;                       // 会話の文の文字の大きさ（px。UI_SCALE倍して使う）
+const TALK_NAME_FONT_PX = 15;                  // 会話の名前の文字の大きさ（px。UI_SCALE倍して使う）
+const TALK_FACE_FONT_PX = 40;                  // 立ち絵がない役の、顔の代わりに出す文字の大きさ（px。UI_SCALE倍して使う）
+const STORY_HINT_TEXT = "クリックで進む";      // 文が出きったときに右下へ出す案内
+const STORY_SKIP_TEXT = "スキップ";            // 飛ばすボタンの文字
+// 文章の出し方
+const STORY_KIND = {
+  screen: "screen",   // 暗い画面いっぱいの文章（章の始まりと終わり）
+  talk: "talk",       // 画面下の会話の枠（ステージの中の出来事）
+};
+// 会話に出す名前（役ごと）。名前が付く前は、役の名前（砲手・盾役・小砲手）を出す
+const STORY_NAMES = { breaker: "ホウシュ", guard: "タテ", chaser: "コホウ" };
+// 文章のデータ。場面ごとに並べる（ステージの表の story から、場面の名前で呼ぶ）
+//  kind  : 出し方（STORY_KIND）
+//  named : この場面が始まる時点で、もう名前が付いている役
+//  lines : 文の並び。text が文。会話は who（しゃべる役）を書く。names は「この文で名前が付く役」（次の文から、その役は名前で出る）
+const STORY_TEXT = {
+  // ----- 序 -----
+  prologue_before: { kind: STORY_KIND.screen, named: [], lines: [
+    { text: "目が覚めた。" },
+    { text: "ここがどこかは知らない。私が誰かも知らない。名前も出てこない。" },
+    { text: "遠くに塔が見える。あそこから、変な電波が出てるみたい。" },
+    { text: "行ってみよう。" },
+    { text: "……その前に、何かいる。機械みたいで、うねうねしてる。こっちに来る。" },
+    { text: "両手でピースをしたら、光が出た。出るんだ。じゃあ、これで。" },
+  ] },
+  prologue_after: { kind: STORY_KIND.screen, named: [], lines: [
+    { text: "倒せた。ピースは強い。" },
+    { text: "塔はまだ遠い。歩こう。" },
+  ] },
+  // ----- 1章 -----
+  ch1_before: { kind: STORY_KIND.screen, named: [], lines: [
+    { text: "歩いた。塔はあまり近づいてない。" },
+    { text: "代わりに、さっきのうねうねが増えた。三つ。" },
+    { text: "何回か撃つと、体の中に何かがたまる感じがする。たまったら、もっと太いのが出せそう。" },
+    { text: "試してみる。" },
+  ] },
+  ch1_after: { kind: STORY_KIND.screen, named: [], lines: [
+    { text: "太いのが出た。まとめて抜けた。" },
+    { text: "少し疲れた。でも歩ける。" },
+    { text: "塔のほうから、ずっと同じ音がしてる。呼ばれてるのかもしれないし、関係ないのかもしれない。" },
+    { text: "行けば分かる。" },
+  ] },
+  // ----- 2章 -----
+  ch2_before: { kind: STORY_KIND.screen, named: [], lines: [
+    { text: "うねうねが、今度はたくさんいる。" },
+    { text: "数えた。五つ。こっちは一人。" },
+    { text: "足りない気がする。でも、後ろは行き止まりだった。" },
+    { text: "やるだけやってみる。" },
+  ] },
+  ch2_arrive: { kind: STORY_KIND.talk, named: [], lines: [
+    { who: "guard", text: "どけ。邪魔だ" },
+    { who: "breaker", text: "助けてくれたの？ ありがとう。けがはない？" },
+    { who: "guard", text: "……ない。お前こそ囲まれてただろ。名前は" },
+    { who: "breaker", text: "ない。覚えてない" },
+    { who: "guard", text: "呼びにくいな。砲を撃つんだろ。ホウシュでいい", names: "breaker" },
+    { who: "breaker", text: "そのままだね。でも便利。じゃあ、あなたは盾を持ってるからタテ", names: "guard" },
+    { who: "guard", text: "そのままだな" },
+    { who: "breaker", text: "便利でしょ" },
+    { who: "guard", text: "話はあとだ。まだいる。片づけるぞ" },
+  ] },
+  ch2_after: { kind: STORY_KIND.screen, named: ["breaker", "guard"], lines: [
+    { text: "片づいた。" },
+    { text: "タテは強い。ぶつかると、うねうねが飛んでいく。" },
+    { text: "「どこに行くの」と聞いたら、「決めてない」と言われた。" },
+    { text: "「じゃあ塔まで一緒に行こう」と言ったら、少し黙ってから「好きにしろ」と言われた。" },
+    { text: "好きにする。二人になった。" },
+  ] },
+  // ----- 3章 -----
+  ch3_before: { kind: STORY_KIND.screen, named: ["breaker", "guard"], lines: [
+    { text: "タテと歩いてる。タテはあまりしゃべらない。私がしゃべるから、ちょうどいい。" },
+    { text: "遠くで、小さい音がした。ぽん、ぽん、って。" },
+    { text: "誰かが撃ってる。うねうねに囲まれて。" },
+  ] },
+  ch3_start: { kind: STORY_KIND.talk, named: ["breaker", "guard"], lines: [
+    { who: "chaser", text: "こ、来ないで……来ないでってば……" },
+    { who: "breaker", text: "あそこ。囲まれてる。助けよう" },
+    { who: "guard", text: "言われなくても行く。おい、そこの小さいの。動けるなら、こっちに寄れ" },
+    { who: "chaser", text: "え、だ、だれ……？" },
+    { who: "breaker", text: "味方。今行くから、倒れないで" },
+  ] },
+  ch3_meet: { kind: STORY_KIND.talk, named: ["breaker", "guard"], lines: [
+    { who: "chaser", text: "ひっ……あ、敵じゃない？" },
+    { who: "breaker", text: "敵じゃない。もう大丈夫。立てる？" },
+    { who: "chaser", text: "た、立てる……。ありがとう……" },
+    { who: "guard", text: "礼はあとだ。まだ残ってる。下がってろ" },
+    { who: "breaker", text: "名前は？" },
+    { who: "chaser", text: "な、ない……" },
+    { who: "breaker", text: "小さい砲だから、コホウ。呼ぶとき便利だから", names: "chaser" },
+    { who: "chaser", text: "そ、そのまんまだね……" },
+    { who: "guard", text: "俺たちもそうだ。嫌なら今言え" },
+    { who: "chaser", text: "い、嫌じゃない……。名前、初めてもらったから。コホウでいい" },
+    { who: "breaker", text: "よかった。よろしく、コホウ" },
+    { who: "chaser", text: "う、うん……。あの、後ろにいていい……？" },
+    { who: "guard", text: "好きにしろ。前には出るな" },
+  ] },
+  ch3_after: { kind: STORY_KIND.screen, named: ["breaker", "guard", "chaser"], lines: [
+    { text: "三人になった。" },
+    { text: "コホウは後ろを歩く。振り返ると、ちゃんといる。" },
+    { text: "タテが、たまに歩く速さを落としてる。コホウに合わせてるんだと思う。言うと怒るから言わない。" },
+    { text: "塔はまだ遠い。でも、前より少し近い。" },
+  ] },
+};
 
 // ----- チュートリアル2（パラボラ） -----
 // 手順: place（パラボラを置く）→ move（光るマスへ動かす）→ wait（待機。自動で敵のターン）
@@ -798,15 +954,20 @@ const MAP_UNIT_CHARS = { A: "breaker", G: "guard", C: "chaser", S: "support" };
 //  spawnTypes    : 湧く敵の種類の順番（最後まで行ったら最初に戻る。U:ユニット狙い P:パラボラ狙い）
 //  guided        : 手順どおりに操作させるステージか（チュートリアル1・2）
 //  skillHint     : 小技のゲージがたまったときに、技が撃てる案内を出すか（技を初めて使うステージに付ける）
+//  story         : 文章の場面の名前（STORY_TEXT）。before:始まる前 / start:始まった直後 / arrive:味方が加わった直後 / meet:守る味方に着いたとき / after:勝ったあと
+//  arrive        : 途中で加わる味方 { role:役, turn:入ってくるターン, dir:入ってくる向き, from:突進する相手がいないときのマス }
+//  protectRole   : 倒されたら負けになる役
+//  meetRole      : ほかの味方が近づいたら、出会いの会話（story.meet）を出す役
 //  winRule       : 勝ち条件（WIN_RULE のどれか）。負けはどのステージも「味方が全滅」か「自拠点が壊れる」
 //  （spawnInterval が 0 のステージは敵が湧かない）
 const STAGE_DEFS = {
   tutorial: {
-    name: "チュートリアル",
-    shortName: "チュートリアル",
+    name: "序 チュートリアル",
+    shortName: "序",
     tutorial: true,
     guided: true,
     winRule: WIN_RULE.annihilate,
+    story: { before: "prologue_before", after: "prologue_after" },
   },
   tutorial2: {
     name: "パラボラの練習",   // 全滅3のあと、全滅4の前に出す（前の名前は「チュートリアル2」）
@@ -823,10 +984,11 @@ const STAGE_DEFS = {
     spawnTypes: ["U"],
   },
   a1: {
-    name: "全滅1 砲手ひとり",   // 11×5（砲手だけ。パラボラなし。近くに敵が1体、奥に2体。奥の2体は、1体目を倒すころに届く遠さ）
-    shortName: "全滅1",
+    name: "1章 砲手ひとり",   // 11×5（砲手だけ。パラボラなし。近くに敵が1体、奥に2体。奥の2体は、1体目を倒すころに届く遠さ）
+    shortName: "1章",
     tutorial: false,
     skillHint: true,
+    story: { before: "ch1_before", after: "ch1_after" },
     winRule: WIN_RULE.annihilate,
     map: [
       "...........",
@@ -843,18 +1005,20 @@ const STAGE_DEFS = {
     spawnTypes: ["U"],
   },
   a2: {
-    name: "全滅2 盾役が加わる",   // 11×7（砲手・盾役。パラボラなし。敵が上下から回りこむ）
-    shortName: "全滅2",
+    name: "2章 盾役との出会い",   // 11×7（砲手ひとりで始まり、2ターン目の始めに盾役が突進で入ってくる。パラボラなし）
+    shortName: "2章",
     tutorial: false,
     winRule: WIN_RULE.annihilate,
+    story: { before: "ch2_before", arrive: "ch2_arrive", after: "ch2_after" },
+    arrive: { role: "guard", turn: GUARD_ARRIVE_TURN, dir: GUARD_ARRIVE_DIR, from: GUARD_ARRIVE_FROM },
     map: [
       "...........",
+      ".........u.",
       ".......u...",
-      "..G.....p..",
       ".HA..u.....",
-      "........u..",
-      ".......u...",
       "...........",
+      "........u..",
+      "..........u",
     ],
     enemyBaseHp: BASE_HP,
     playerBaseHp: 10,
@@ -864,18 +1028,21 @@ const STAGE_DEFS = {
     spawnTypes: ["U"],
   },
   a3: {
-    name: "全滅3 小砲手が加わる",   // 11×7（砲手・盾役・小砲手。パラボラなし。敵がばらけて来るので、盾役が止めた敵に追撃を重ねる）
-    shortName: "全滅3",
+    name: "3章 小砲手を助ける",   // 12×7（小砲手が離れた場所で敵に囲まれて始まる。小砲手が倒されたら負け。パラボラなし）
+    shortName: "3章",
     tutorial: false,
     winRule: WIN_RULE.annihilate,
+    story: { before: "ch3_before", start: "ch3_start", meet: "ch3_meet", after: "ch3_after" },
+    protectRole: "chaser",
+    meetRole: "chaser",
     map: [
-      "...........",
-      "......u....",
-      "..G.....u..",
-      ".HA..u...p.",
-      "..C........",
-      "......u....",
-      "...........",
+      "............",
+      ".........u..",
+      "..G..u......",
+      ".HA....u..C.",
+      ".....u......",
+      ".........u..",
+      "............",
     ],
     enemyBaseHp: BASE_HP,
     playerBaseHp: 10,
@@ -1002,6 +1169,7 @@ const STAGE_DEFS = {
 // 選択画面に並べる順番（クリアしたら「次へ」で次に進む）
 // 敵拠点を壊すステージ（s1・s2・s3・main）は、定義は残したまま、ここから外してある（「敵城破壊」のステージを作るときに使う）
 // 伝える順番：砲手（tutorial・a1）→ 盾役が加わる（a2）→ 小砲手が加わる（a3）→ パラボラ（tutorial2・a4）
+// 物語：序（tutorial）→ 1章（a1）→ 2章（a2）→ 3章（a3）。tutorial2 と a4 には、まだ文章を付けていない
 // 薬師（回復の役）は、どのステージにも置いていない（定義と絵は残してある）
 const STAGE_ORDER = ["tutorial", "a1", "a2", "a3", "tutorial2", "a4"];
 
@@ -1057,6 +1225,9 @@ function newGame(stage) {
     mode: "none",           // none / attack / small / big / parabola
     menuOpen: false,        // 選択中の味方のコマンドメニューを出しているか
     spawnCounter: 0,        // 湧いた回数（spawnTypes の何番目を出すか）
+    arrived: false,         // 途中で加わる味方が、もう入ってきたか（arrive のあるステージ）
+    arriving: false,        // 途中で加わる味方が、入ってくる演出の途中か（その間は操作を止める）
+    loseReason: "",         // 負けた理由（結果の画面に出す）
     nextId: 1,
     log: [],
   };
@@ -1116,9 +1287,7 @@ function loadStageMap(def) {
       } else if (ch === MAP_CHARS.enemyP) {
         enemySpots.push({ x: x, y: y, type: "P" });
       } else if (MAP_UNIT_CHARS[ch]) {
-        const role = MAP_UNIT_CHARS[ch];
-        const rd = ROLE_DEFS[role];
-        G.units.push({ id: 0, role: role, x: x, y: y, hp: rd.hp, maxHp: rd.hp, moved: false, acted: false, gauge: UNIT_GAUGE_START });
+        G.units.push(makeUnit(MAP_UNIT_CHARS[ch], x, y));
       }
     }
   }
@@ -1132,8 +1301,15 @@ function loadStageMap(def) {
   }
 }
 
+// 味方を1体作る（番号は、あとで振る）
+function makeUnit(role, x, y) {
+  const rd = ROLE_DEFS[role];
+  return { id: 0, role: role, x: x, y: y, hp: rd.hp, maxHp: rd.hp, moved: false, acted: false, gauge: UNIT_GAUGE_START };
+}
+
 // 前のゲームの演出や入力の途中状態を捨てる
 function resetTransient() {
+  closeStoryNow();          // 出ている文章は消す
   zoomPunch = null;         // カメラの寄りは捨てる
   autoEndAt = 0;            // 自動でターンを終える数えも捨てる
   resultHoldUntil = 0;      // 前のゲームの「結果の画面を待つ」は捨てる
@@ -1151,6 +1327,404 @@ function resetTransient() {
   runToken++;
   skillRunning = false;
   chargeUntil = 0;
+}
+
+// =====================================================================
+// 物語の文章
+// 場面（STORY_TEXT の1つ）を、暗い画面いっぱいの文章か、画面下の会話の枠で出す
+// 出ている間は isBusy() が true になり、盤面の操作は受け付けない（文章の層がクリックを受けて、1文ずつ進める）
+// =====================================================================
+let story = null;               // 出している場面 { key, scene, index:今の文, pageStart:画面の先頭の文, lineStart:今の文を出し始めた本当の時刻, full:今の文を全部出すか, named:名前が付いた役, onDone, shownEl, restEl, shownCount }
+const storySeen = new Set();    // もう出した場面の名前（やり直しでは出さない。選択画面や「次へ」から始めると、そのステージの分を消す）
+let storyFadeToken = 0;         // 暗い画面を消す予約の番号（消える前に次の暗い画面が出たら、予約を取り消す）
+
+// ステージの表の story から、場面の名前を取る（なければ空）
+function storySceneOf(def, slot) {
+  if (!def.story || !def.story[slot]) { return ""; }
+  return def.story[slot];
+}
+// 今のステージの、その場面を出す（なければ、すぐ onDone を呼ぶ）
+function playStageStory(slot, onDone) {
+  playStory(storySceneOf(G.def, slot), onDone);
+}
+// そのステージの場面を「まだ出していない」に戻す（選択画面や「次へ」から始めたとき）
+function forgetStageStories(def) {
+  if (!def.story) { return; }
+  for (const slot of Object.keys(def.story)) {
+    storySeen.delete(def.story[slot]);
+  }
+}
+// 場面を出す。出さないとき（文章を切っている・場面がない・もう出した）は、すぐ onDone を呼ぶ
+function playStory(key, onDone) {
+  let scene = null;
+  if (STORY_ENABLED && key !== "" && !storySeen.has(key) && STORY_TEXT[key]) {
+    scene = STORY_TEXT[key];
+  }
+  if (!scene) {
+    if (onDone) { onDone(); }
+    return;
+  }
+  storySeen.add(key);
+  const named = new Set();
+  for (const role of scene.named) {
+    named.add(role);
+  }
+  story = { key: key, scene: scene, index: 0, pageStart: 0, lineStart: realMs(), full: false, named: named, onDone: onDone, shownEl: null, restEl: null, shownCount: -1 };
+  showStoryDom();
+}
+// 文章が出ているか
+function storyActive() {
+  return story !== null;
+}
+// 会話に出す名前：名前が付いていれば名前、まだなら役の名前
+function storySpeakerName(role) {
+  if (story && story.named.has(role) && STORY_NAMES[role]) {
+    return STORY_NAMES[role];
+  }
+  return ROLE_DEFS[role].name;
+}
+// 文章の層を出す（暗い画面はふわっと出す）
+function showStoryDom() {
+  const screen = $("storyScreen");
+  const talk = $("talkLayer");
+  if (story.scene.kind === STORY_KIND.screen) {
+    storyFadeToken++;   // 消す予約があれば取り消す
+    const token = storyFadeToken;
+    talk.style.display = "none";
+    screen.style.display = "flex";
+    screen.style.pointerEvents = "auto";
+    screen.style.opacity = "0";
+    setTimeout(function () {
+      if (token === storyFadeToken) { screen.style.opacity = "1"; }
+    }, 0);
+  } else {
+    talk.style.display = "block";
+  }
+  renderStory();
+}
+// 文章の層を消す（暗い画面はふわっと消す。消えるまでの間は、クリックを下へ通す）
+function hideStoryDom() {
+  $("talkLayer").style.display = "none";
+  const screen = $("storyScreen");
+  if (screen.style.display === "flex") {
+    storyFadeToken++;
+    const token = storyFadeToken;
+    screen.style.opacity = "0";
+    screen.style.pointerEvents = "none";
+    setTimeout(function () {
+      if (token === storyFadeToken) { screen.style.display = "none"; }
+    }, STORY_FADE_MS);
+  }
+}
+// 文章をすぐ消す（ステージを始め直すとき。onDone は呼ばない）
+function closeStoryNow() {
+  story = null;
+  storyFadeToken++;
+  $("talkLayer").style.display = "none";
+  $("storyScreen").style.display = "none";
+}
+// 今の文を、出きったぶんと残りに分ける2つの入れ物を作る（残りは見えないまま場所だけ取るので、折り返しの位置が変わらない）
+function makeStoryLineSpans(parent) {
+  const shown = document.createElement("span");
+  const rest = document.createElement("span");
+  rest.style.visibility = "hidden";
+  parent.appendChild(shown);
+  parent.appendChild(rest);
+  story.shownEl = shown;
+  story.restEl = rest;
+  story.shownCount = -1;
+}
+// 今の場面の、今の文までを画面に作る
+function renderStory() {
+  if (!story) { return; }
+  const lines = story.scene.lines;
+  const line = lines[story.index];
+  // この文で名前が付く役は、ここから名前で出る
+  if (line.names) { story.named.add(line.names); }
+  if (story.scene.kind === STORY_KIND.screen) {
+    // 暗い画面：画面の先頭の文から今の文までを、上から並べる
+    const box = $("storyLines");
+    box.innerHTML = "";
+    for (let i = story.pageStart; i <= story.index; i++) {
+      const para = document.createElement("p");
+      para.style.marginBottom = (STORY_LINE_GAP_PX * layout.uiScale) + "px";
+      box.appendChild(para);
+      if (i < story.index) {
+        para.textContent = lines[i].text;
+      } else {
+        makeStoryLineSpans(para);
+      }
+    }
+  } else {
+    // 会話の枠：しゃべる役の顔（立ち絵があれば絵、なければ駒の文字）と名前、その下に文
+    const rd = ROLE_DEFS[line.who];
+    const face = $("talkFace");
+    face.innerHTML = "";
+    if (STANDEE_IMAGES[line.who]) {
+      face.style.background = "none";
+      const img = document.createElement("img");
+      img.setAttribute("alt", "");
+      img.setAttribute("src", STANDEE_IMAGES[line.who]);
+      face.appendChild(img);
+    } else {
+      face.style.background = rd.color;
+      face.textContent = rd.label;
+    }
+    $("talkName").textContent = storySpeakerName(line.who);
+    $("talkName").style.color = rd.color;
+    const text = $("talkText");
+    text.innerHTML = "";
+    makeStoryLineSpans(text);
+  }
+  tickStory();
+}
+// 今の文で、もう出ている文字の数
+function storyLineChars() {
+  const text = story.scene.lines[story.index].text;
+  if (story.full || STORY_CHAR_MS <= 0) { return text.length; }
+  return Math.min(text.length, Math.floor((realMs() - story.lineStart) / STORY_CHAR_MS));
+}
+// 毎フレーム：今の文を、時間に合わせて1文字ずつ出す。出きったら「クリックで進む」を出す
+function tickStory() {
+  if (!story || !story.shownEl) { return; }
+  const text = story.scene.lines[story.index].text;
+  const n = storyLineChars();
+  if (n === story.shownCount) { return; }
+  story.shownCount = n;
+  story.shownEl.textContent = text.slice(0, n);
+  story.restEl.textContent = text.slice(n);
+  let hint = "hidden";
+  if (n >= text.length) { hint = "visible"; }
+  $("storyHint").style.visibility = hint;
+  $("talkHint").style.visibility = hint;
+}
+// クリックで進める：文が出ている途中なら全部出す。出きっていたら次の文へ。最後の文なら場面を終える
+function advanceStory() {
+  if (!story) { return; }
+  const lines = story.scene.lines;
+  if (storyLineChars() < lines[story.index].text.length) {
+    story.full = true;
+    tickStory();
+    return;
+  }
+  if (story.index + 1 >= lines.length) {
+    finishStory();
+    return;
+  }
+  story.index++;
+  story.full = false;
+  story.lineStart = realMs();
+  // 暗い画面がいっぱいになったら、画面を消して続きを先頭から出す
+  if (story.scene.kind === STORY_KIND.screen && story.index - story.pageStart >= STORY_PAGE_LINES) {
+    story.pageStart = story.index;
+  }
+  renderStory();
+}
+// 場面を終える（層を消して、続きの処理を呼ぶ）
+function finishStory() {
+  const done = story.onDone;
+  story = null;
+  hideStoryDom();
+  if (done) { done(); }
+  refreshUIIfReady();
+}
+// スキップ：今の場面を最後まで飛ばす
+function skipStory() {
+  if (!story) { return; }
+  finishStory();
+}
+// 文章の層の大きさと色を、定数から入れる（画面の向きが変わるたびに呼ぶ）
+function applyStoryLayout() {
+  const screen = $("storyScreen");
+  screen.style.background = STORY_BG_COLOR;
+  screen.style.transition = "opacity " + STORY_FADE_MS + "ms linear";
+  const linesBox = $("storyLines");
+  linesBox.style.width = (layout.screen.w * STORY_WIDTH_RATE) + "px";
+  linesBox.style.fontSize = (STORY_FONT_PX * layout.uiScale) + "px";
+  linesBox.style.lineHeight = String(STORY_LINE_HEIGHT);
+  const boxH = layout.screen.h * TALK_BOX_HEIGHT_RATE;
+  const box = $("talkBox");
+  box.style.left = (layout.screen.w * TALK_BOX_SIDE_RATE) + "px";
+  box.style.right = (layout.screen.w * TALK_BOX_SIDE_RATE) + "px";
+  box.style.bottom = TALK_BOX_BOTTOM_PX + "px";
+  box.style.height = boxH + "px";
+  $("talkFace").style.width = boxH + "px";   // 顔の場所は、枠の高さと同じ大きさの四角
+  $("talkFace").style.fontSize = (TALK_FACE_FONT_PX * layout.uiScale) + "px";
+  $("talkText").style.fontSize = (TALK_FONT_PX * layout.uiScale) + "px";
+  $("talkName").style.fontSize = (TALK_NAME_FONT_PX * layout.uiScale) + "px";
+  $("storyHint").textContent = STORY_HINT_TEXT;
+  $("talkHint").textContent = STORY_HINT_TEXT;
+  $("btnStorySkip").textContent = STORY_SKIP_TEXT;
+  $("btnTalkSkip").textContent = STORY_SKIP_TEXT;
+}
+// 勝ったあとの文章：出会いの会話をまだ出していなければ先に出し、そのあと「勝ったあと」の場面を出す
+function playWinStories() {
+  playStageStory("meet", function () {
+    playStageStory("after", null);
+  });
+}
+// 出会いの会話を出すときか：守る味方に、ほかの味方が MEET_DISTANCE 歩まで近づき、どちらかが行動を終えている
+// （動かしている途中の仮の位置では出さない）
+function meetDue() {
+  const key = storySceneOf(G.def, "meet");
+  if (!STORY_ENABLED || key === "" || storySeen.has(key) || !G.def.meetRole) { return false; }
+  if (G.phase !== "player" || isBusy()) { return false; }
+  let target = null;
+  for (const u of G.units) {
+    if (u.hp > 0 && u.role === G.def.meetRole) { target = u; }
+  }
+  if (!target) { return false; }
+  for (const u of G.units) {
+    if (u === target || u.hp <= 0) { continue; }
+    if (manhattan(u.x, u.y, target.x, target.y) <= MEET_DISTANCE && (u.acted || target.acted)) { return true; }
+  }
+  return false;
+}
+// 守る味方（protectRole の役の、生きている味方）。いなければ null
+function protectedUnit() {
+  if (!G.def.protectRole) { return null; }
+  for (const u of G.units) {
+    if (u.hp > 0 && u.role === G.def.protectRole) { return u; }
+  }
+  return null;
+}
+// 毎フレーム：ステージの中の出来事で出す文章を見張る
+function storyEventTick() {
+  if (!G) { return; }
+  if (meetDue()) {
+    playStageStory("meet", null);
+  }
+}
+
+// =====================================================================
+// 途中で加わる味方（ステージの表の arrive）
+// 盤面の外から駆けこんで、主人公に一番近い敵に小技（盾役なら突進）を当てる。そのあと会話を出して、操作できるようになる
+// =====================================================================
+
+// 入ってきた味方の小技の演出が全部終わったら fn を呼ぶ（ステージを始め直していたら呼ばない）
+// （isBusy は、入ってくる演出の旗 G.arriving でも true になるので、ここでは技と移動の演出だけを見る）
+function whenArrivalDone(fn) {
+  const token = runToken;
+  function check() {
+    if (token !== runToken) { return; }
+    if (skillRunning || nowMs() < busyUntil || isAnimating()) {
+      setTimeout(check, IDLE_POLL_MS);
+      return;
+    }
+    fn();
+    refreshUIIfReady();
+  }
+  setTimeout(check, IDLE_POLL_MS);
+}
+// 途中で加わる味方が、今入ってくるときか
+function arrivalDue() {
+  const a = G.def.arrive;
+  if (!a || G.arrived || G.phase !== "player") { return false; }
+  return G.turn >= a.turn;
+}
+// 盤面の外から stand まで、d の向きにまっすぐ駆けこむ道（先頭は盤面の外の1マス）。途中がふさがっていたら null
+function arrivalPath(stand, d) {
+  if (!inBoard(stand.x, stand.y)) { return null; }
+  const cells = [];
+  let x = stand.x;
+  let y = stand.y;
+  while (inBoard(x, y)) {
+    if (isBlocked(x, y)) { return null; }
+    cells.push({ x: x, y: y });
+    x -= d.x;
+    y -= d.y;
+  }
+  cells.push({ x: x, y: y });
+  cells.reverse();
+  return cells;
+}
+// 入ってくる計画を立てる。返すのは { stand:立つマス, path:駆けこむ道, target:小技で狙うマス（なければ null） }
+// 狙うのは、主人公（先頭の味方）に一番近い敵。その敵のとなりへ駆けこみ、主人公から遠ざける向きに小技を当てる
+// 向きが同じくらいなら、ステージの表の dir の向きを先に選ぶ
+function arrivalPlan(a) {
+  let lead = null;
+  for (const u of G.units) {
+    if (u.hp > 0 && !lead) { lead = u; }
+  }
+  let targetEnemy = null;
+  let nearest = Infinity;
+  for (const e of G.enemies) {
+    if (e.hp <= 0 || !lead) { continue; }
+    const d = manhattan(lead.x, lead.y, e.x, e.y);
+    if (d < nearest) {
+      nearest = d;
+      targetEnemy = e;
+    }
+  }
+  // 試す向きの順番：表の dir を先に、残りは DIRS の順
+  const dirs = [a.dir];
+  for (const d of DIRS) {
+    if (d.x !== a.dir.x || d.y !== a.dir.y) { dirs.push(d); }
+  }
+  let best = null;
+  if (targetEnemy) {
+    for (const d of dirs) {
+      const stand = { x: targetEnemy.x - d.x, y: targetEnemy.y - d.y };
+      const path = arrivalPath(stand, d);
+      if (!path) { continue; }
+      // 飛ばした先が、主人公からどれだけ遠いか（遠いほどよい）
+      const far = manhattan(lead.x, lead.y, targetEnemy.x + d.x * GUARD_CHARGE_KNOCKBACK, targetEnemy.y + d.y * GUARD_CHARGE_KNOCKBACK);
+      if (!best || far > best.far) {
+        best = { stand: stand, path: path, target: { x: targetEnemy.x, y: targetEnemy.y }, far: far };
+      }
+    }
+  }
+  if (best) { return best; }
+  // 狙える敵がいないとき：表の from に一番近い空きマスへ、dir の向きに1マスだけ駆けこむ
+  let stand = null;
+  let standDist = Infinity;
+  for (let y = 0; y < G.boardH; y++) {
+    for (let x = 0; x < G.boardW; x++) {
+      if (isBlocked(x, y)) { continue; }
+      const d = manhattan(a.from.x, a.from.y, x, y);
+      if (d < standDist) {
+        standDist = d;
+        stand = { x: x, y: y };
+      }
+    }
+  }
+  return { stand: stand, path: [{ x: stand.x - a.dir.x, y: stand.y - a.dir.y }, stand], target: null, far: 0 };
+}
+// 途中で加わる味方を入れる
+function startArrival() {
+  const a = G.def.arrive;
+  G.arrived = true;
+  const plan = arrivalPlan(a);
+  const u = makeUnit(a.role, plan.stand.x, plan.stand.y);
+  u.id = G.nextId++;
+  // 入ってくる演出の間は、操作させない
+  u.acted = true;
+  u.moved = true;
+  G.units.push(u);
+  G.units.sort(function (p, q) { return ROLE_ORDER.indexOf(p.role) - ROLE_ORDER.indexOf(q.role); });
+  addLog(ROLE_DEFS[a.role].name + "が駆けつけた");
+  // 駆けこむ道と狙う相手が見えるように、カメラを寄せる
+  const watch = [plan.stand];
+  if (plan.target) { watch.push(plan.target); }
+  ensureCellsVisible(watch, true);
+  anim = { id: u.id, path: plan.path, start: nowMs(), stepMs: ARRIVE_STEP_MS };
+  later((plan.path.length - 1) * ARRIVE_STEP_MS, function () {
+    if (plan.target && enemyAt(plan.target.x, plan.target.y)) {
+      // 入ってきた勢いで小技を当てる（ゲージは、この1回のぶんだけ持って入ってくる）
+      u.gauge = skillCost("small");
+      doSkill(u, "small", plan.target.x, plan.target.y);
+    }
+    whenArrivalDone(function () {
+      G.arriving = false;
+      if (G.phase !== "player") { return; }
+      // ここから操作できる
+      u.acted = false;
+      u.moved = false;
+      u.moveFrom = null;
+      u.gauge = UNIT_GAUGE_START;
+      playStageStory("arrive", null);
+    });
+  });
 }
 
 // =====================================================================
@@ -2222,12 +2796,25 @@ function cleanup() {
     }
     return;
   }
+  // 守る味方（protectRole）が倒されたら負け
+  if (G.def.protectRole) {
+    for (const u of G.units) {
+      if (u.role === G.def.protectRole && u.hp <= 0) {
+        G.phase = "lose";
+        G.loseReason = ROLE_DEFS[u.role].name + "が倒された";
+        holdResult();
+        addLog(G.loseReason + "。敗北");
+        return;
+      }
+    }
+  }
   let alive = 0;
   for (const u of G.units) {
     if (u.hp > 0) { alive++; }
   }
   if (alive === 0) {
     G.phase = "lose";
+    G.loseReason = "味方が全滅した";
     holdResult();
     addLog("味方が全滅した。敗北");
     return;
@@ -2235,6 +2822,7 @@ function cleanup() {
   if (G.playerBase.hp <= 0) {
     G.playerBase.hp = 0;
     G.phase = "lose";
+    G.loseReason = "自拠点が壊された";
     holdResult();
     addLog("味方の拠点が壊された。敗北");
   }
@@ -2276,6 +2864,8 @@ function addFx(kind, dur, data, startOffset) {
 }
 // エフェクト中か（操作を止める）
 function isBusy() {
+  if (story) { return true; }   // 文章が出ている間は、操作を受け付けない
+  if (G && G.arriving) { return true; }   // 途中で加わる味方が入ってくる間も、操作を受け付けない
   if (skillRunning) { return true; }
   if (nowMs() < busyUntil) { return true; }
   return isAnimating();
@@ -3355,6 +3945,13 @@ function finishEnemyPhase() {
   showBanner("味方のターン", false);
   centerCamOnFirstAlly(true);   // 最初に動く味方へ寄る
   chargeUnits();
+  // 途中で加わる味方がいるターンなら、「味方のターン」の帯が消えてから入ってくる（その間は操作を止める）
+  if (arrivalDue()) {
+    G.arriving = true;
+    later(PHASE_BANNER_MS, function () {
+      startArrival();
+    });
+  }
   if (isGuided()) {
     tutorialNextRound();
   }
@@ -5621,12 +6218,14 @@ function renderResult() {
     return;
   }
   ov.style.display = "flex";
+  $("resultReason").textContent = "";
   if (isGuided()) {
     $("resultTitle").textContent = G.def.shortName + " クリア";
   } else if (G.phase === "win") {
     $("resultTitle").textContent = "勝利";
   } else {
     $("resultTitle").textContent = "敗北";
+    $("resultReason").textContent = G.loseReason;   // 負けた理由（味方が全滅した・守る味方が倒された・自拠点が壊された）
   }
   // 勝ったときだけ、次のステージがあれば「次へ」を光らせて出す
   const next = nextStageOf(G.stage);
@@ -6088,6 +6687,7 @@ function applyLayout() {
   root.setProperty("--end-glow-period", END_GLOW_PERIOD_MS + "ms");
   root.setProperty("--end-glow-rgb", COLORS.endGlow);
   root.setProperty("--banner-ms", PHASE_BANNER_MS + "ms");
+  applyStoryLayout();
 }
 
 // パラボラの置き場を置く
@@ -6168,8 +6768,13 @@ function objectiveText() {
 
 // 遊び方の文（数値は定数から作る。目的はステージごとにちがうので、ステージを始めるたびに作り直す）
 function buildHelpText() {
+  // 守る味方がいるステージは、負けの条件を1つ足す
+  let protectText = "";
+  if (G && G.def.protectRole) {
+    protectText = ROLE_DEFS[G.def.protectRole].name + "が倒されても負け。";
+  }
   $("helpText").innerHTML =
-    "目的：" + objectiveText() + "。味方が全滅するか、自拠点が壊されたら負け。<br>" +
+    "目的：" + objectiveText() + "。味方が全滅するか、自拠点が壊されたら負け。" + protectText + "<br>" +
     "味方をタップして選び、青いマスをタップして動かす。行動を選ぶまでは何度でも動き直せる。<br>" +
     "動かずに行動したいときは、選んだ駒をもう一度タップ。<br>" +
     "攻撃や技は、相手を1回タップで戦闘予測、もう一度タップで決定。<br>" +
@@ -6196,8 +6801,12 @@ function loop() {
   // 勝ち負けの画面を待たせていたら、待ち終わったところで画面を更新して出す
   if (resultWaiting && nowMs() >= resultHoldUntil && !isBusy()) {
     resultWaiting = false;
+    // 勝ったら、結果の画面の前に「勝ったあと」の文章を出す（出ている間は結果の画面を待たせる）
+    if (G.phase === "win") { playWinStories(); }
     refreshUIIfReady();
   }
+  tickStory();
+  storyEventTick();
   autoEndTick();
   edgeScroll();
   draw();
@@ -6418,7 +7027,20 @@ function init() {
     cancelInput();
     refreshUI();
   });
+  // 文章：層のどこを押しても次へ進む。スキップのボタンは、場面を最後まで飛ばす
+  $("storyScreen").addEventListener("click", function () { advanceStory(); });
+  $("talkLayer").addEventListener("click", function () { advanceStory(); });
+  $("btnStorySkip").addEventListener("click", function (ev) { ev.stopPropagation(); skipStory(); });
+  $("btnTalkSkip").addEventListener("click", function (ev) { ev.stopPropagation(); skipStory(); });
   document.addEventListener("keydown", function (ev) {
+    // 文章が出ている間は、Enter かスペースで進める（ほかのキーは効かない）
+    if (storyActive()) {
+      if (ev.key === "Enter" || ev.key === " ") {
+        ev.preventDefault();
+        advanceStory();
+      }
+      return;
+    }
     if (ev.key === "Escape") {
       cancelInput();
       refreshUI();
@@ -6433,16 +7055,16 @@ function init() {
   // メニュー
   $("btnMenu").addEventListener("click", function () { $("menuOverlay").style.display = "flex"; });
   $("btnMenuClose").addEventListener("click", function () { $("menuOverlay").style.display = "none"; });
-  $("btnRestart").addEventListener("click", function () { $("menuOverlay").style.display = "none"; startStage(G.stage); });
+  $("btnRestart").addEventListener("click", function () { $("menuOverlay").style.display = "none"; startStage(G.stage, true); });
   $("btnStageSelect").addEventListener("click", function () { $("menuOverlay").style.display = "none"; $("startOverlay").style.display = "flex"; });
   // スタート画面（ステージの表の順にボタンを並べる）
   buildStageButtons();
   // 勝敗の画面
   $("btnNext").addEventListener("click", function () {
     const next = nextStageOf(G.stage);
-    if (next) { startStage(next); }
+    if (next) { startStage(next, false); }
   });
-  $("btnRetry").addEventListener("click", function () { startStage(G.stage); });
+  $("btnRetry").addEventListener("click", function () { startStage(G.stage, true); });
   $("btnResultSelect").addEventListener("click", function () { $("resultOverlay").style.display = "none"; $("startOverlay").style.display = "flex"; });
 
   refreshUI();
@@ -6456,7 +7078,7 @@ function buildStageButtons() {
   for (const key of STAGE_ORDER) {
     const btn = document.createElement("button");
     btn.textContent = STAGE_DEFS[key].name;
-    btn.addEventListener("click", function () { startStage(key); });
+    btn.addEventListener("click", function () { startStage(key, false); });
     box.appendChild(btn);
   }
 }
@@ -6468,15 +7090,29 @@ function nextStageOf(key) {
   return STAGE_ORDER[i + 1];
 }
 
-// ステージを始める（オーバーレイを閉じ、ターンの帯を出す）
-function startStage(stage) {
+// ステージを始める（オーバーレイを閉じ、文章があれば出してから、ターンの帯を出す）
+// retry：やり直しか（「もう一度」「最初から」）。やり直しでは、もう読んだ文章を出さない
+function startStage(stage, retry) {
   $("startOverlay").style.display = "none";
   $("resultOverlay").style.display = "none";
   newGame(stage);
+  if (!retry) {
+    forgetStageStories(G.def);   // 選択画面や「次へ」から始めたら、このステージの文章を最初から出す
+  }
   buildHelpText();   // 目的の文をこのステージのものにする
   applyLayout();   // ステージによって置き場の段があるかが変わる
-  showBanner("味方のターン", false);
   refreshUI();
+  // 始まる前の文章 → 始まった直後の会話 → ターンの帯、の順に出す（文章がなければ、すぐ帯が出る）
+  playStageStory("before", function () {
+    // 守る味方がいるステージは、まずその味方を映し、会話のあとで最初に動く味方へカメラを戻す
+    // （やり直しで会話が出ないときも、守る味方から最初に動く味方へカメラが流れるので、どこにいるかが分かる）
+    const guarded = protectedUnit();
+    if (guarded) { centerCamOn(guarded.x, guarded.y, false); }
+    playStageStory("start", function () {
+      if (guarded) { centerCamOnFirstAlly(true); }
+      showBanner("味方のターン", false);
+    });
+  });
 }
 
 init();
