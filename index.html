@@ -416,12 +416,18 @@ const CHASER_BURST_MS = 400;        // 大技「連射」を使ったときの�
 const BURST_RING_WIDTH = 3;         // 連射中の小砲手の駒のまわりに出す輪の太さ
 const BURST_RING_GAP_RATE = 0.08;   // その輪を、駒のふちからどれだけ外に出すか（1マスに対する割合）
 const HIT_FLASH_MS = 200;           // 当たった相手が白く光る時間
-const BIBEAM_FIRE_MS = 200;         // 小技「ビビーム」が伸びて消えるまでの時間（伸びる・消えるの割合は大技と同じ）
-const ATTACK_BEAM_FIRE_MS = 150;        // 砲手の通常攻撃のビームが伸びて消えるまでの時間（伸びる・消えるの割合は大技と同じ）
+const BIBEAM_REACH_MS = 150;        // 小技「ビビーム」と「撃ち逃げ」のビームが、範囲の端まで伸びる時間（ビームの先が届いた敵から順に当たる）
+const BIBEAM_FADE_MS = 110;         // そのビームが、伸びきってから消えるまでの時間
+const ATTACK_BEAM_REACH_MS = 120;   // 砲手の通常攻撃のビームが、相手（隣のマスの真ん中）に届くまでの時間
+const ATTACK_BEAM_FADE_MS = 100;    // そのビームが、伸びきってから消えるまでの時間
+const ATTACK_BEAM_CELLS = 1;        // 砲手の通常攻撃のビームが届くマス数（隣の1マス）
+const BEAM_END_EXTRA_CELLS = 0.5;   // 壁や範囲の端で止まるビームは、最後のマスの真ん中より、これだけ（マス）先まで伸ばす（＝そのマスの奥のふちまで）
+const BLAST_HIT_RATE = 0.4;         // 大技「吹き飛ばし」の輪が広がる時間のうち、当たる時点の割合（輪が隣のマスまで広がったころ）
+const HITSTOP_CHAIN_MS = 80;        // 1回の技で、2体目以降に当たったときに時間を止める長さ（1体目は技ごとの長さ）
 const ATTACK_BEAM_LINE_RATE = 0.25;     // 砲手の通常攻撃のビームの太さ（大技のビームの太さに対する割合）
 const BIBEAM_LINE_RATE = 0.4;       // 小技「ビビーム」の太さ（大技のビームの太さに対する割合）
 const BEAM_CHARGE_MS = 400;         // 大技「ビビビーム」の「ため」の時間（終わった瞬間に当たる）
-const BEAM_FIRE_MS = 250;           // ビームが端まで伸びる時間
+const BEAM_FIRE_MS = 250;           // 大技のビームが端まで伸びる時間（ビームの先が届いた敵から順に当たる）
 const BEAM_FADE_MS = 300;           // ビームが消える時間
 const BEAM_WIDTH_RATE = 0.5;        // ビームの太さ（マスに対する比率）
 const CHARGE_PARTICLE_COUNT = 10;   // ためのときに集まる光の粒の数
@@ -2541,6 +2547,12 @@ function doSkill(u, mode, x, y) {
   const refs = hits.map(function (h) { return skillRefAt(h); });
   // 小砲手の追撃（当たる前の盤面で決める。予測と同じ計算）
   const chase = chasePlan(u, mode, hits);
+  // エフェクトがそれぞれの相手に届くまでの時間（当たる前の盤面で決める）と、その一番遅いもの
+  const hitDelays = skillHitDelays(u, mode, x, y, hits);
+  let lastHitMs = 0;
+  for (const ms of hitDelays) {
+    lastHitMs = Math.max(lastHitMs, ms);
+  }
   // 演出の間に出す立ち絵：攻撃した味方と、狙った敵（押したマスの敵。いなければ当たる敵の1体目）
   let standeeEnemy = enemyAt(x, y);
   if (!standeeEnemy) {
@@ -2591,23 +2603,25 @@ function doSkill(u, mode, x, y) {
       const timing = playSkillLead(u, mode, x, y);   // 当たる前の演出を出し、当たる時刻と全体の長さを受け取る
       // 当たるものがあるときは、HPが動き終わるまで次の操作を待たせる
       if (hits.length > 0) {
-        timing.totalMs = Math.max(timing.totalMs, timing.impactMs + HP_ANIM_WAIT_MS);
+        timing.totalMs = Math.max(timing.totalMs, timing.impactMs + lastHitMs + HP_ANIM_WAIT_MS);
       }
       // 追撃があるときは、最後の1発のHPが動き終わるまで待たせる
       if (chase.length > 0) {
         // 最後の弾が届く時刻（撃つ時刻＋弾が飛ぶ時間）
-        const lastShotMs = timing.impactMs + CHASE_DELAY_MS + (chase.length - 1) * CHASE_SHOT_GAP_MS + CHASE_SHOT_MS;
+        // 追撃は、技が最後の相手に当たってから始める
+        const lastShotMs = timing.impactMs + lastHitMs + CHASE_DELAY_MS + (chase.length - 1) * CHASE_SHOT_GAP_MS + CHASE_SHOT_MS;
         timing.totalMs = Math.max(timing.totalMs, lastShotMs + HP_ANIM_WAIT_MS);
         for (let i = 0; i < chase.length; i++) {
           const shot = chase[i];
-          later(timing.impactMs + CHASE_DELAY_MS + i * CHASE_SHOT_GAP_MS, function () { fireChaseShot(shot); });
+          later(timing.impactMs + lastHitMs + CHASE_DELAY_MS + i * CHASE_SHOT_GAP_MS, function () { fireChaseShot(shot); });
         }
       }
       busyUntil = nowMs() + timing.totalMs;
       later(timing.impactMs, function () {
-        applySkillHits(u, mode, x, y, hits, refs);
+        applySkillHits(u, mode, x, y, hits, refs, hitDelays, function () {
+          if (actionStandee === standeeToken && u.role !== "support") { playStandeeHit(); }   // 最初の相手に当たった瞬間に、攻撃された側の立ち絵をのけぞらせる（回復では動かさない）
+        });
         cleanup();
-        if (actionStandee === standeeToken && hits.length > 0 && u.role !== "support") { playStandeeHit(); }   // 攻撃された側の立ち絵をのけぞらせる（回復では動かさない）
       });
       // 演出が終わったら止めていた操作を戻して、パネルを更新する
       later(timing.totalMs, function () {
@@ -2620,7 +2634,7 @@ function doSkill(u, mode, x, y) {
         }
       });
       // 立ち絵は、演出が終わるか、倒れる演出が流れきるまで出しておく（その間に次の攻撃が始まっていたら触らない）
-      later(Math.max(timing.totalMs, timing.impactMs + STANDEE_DEFEAT_MS), function () {
+      later(Math.max(timing.totalMs, timing.impactMs + lastHitMs + STANDEE_DEFEAT_MS), function () {
         if (actionStandee === standeeToken) { actionStandee = null; }
       });
     });
@@ -2693,15 +2707,15 @@ function playSkillLead(u, mode, x, y) {
     return { impactMs: 0, totalMs: HEAL_PARTICLE_MS };
   }
   if (mode === "small" && u.role === "breaker") {
-    // ビビームはため無しで、撃った瞬間に当たる
-    return { impactMs: 0, totalMs: BIBEAM_FIRE_MS };
+    // ビビームはため無しで、すぐ撃つ（当たるのは、ビームの先が届いたとき）
+    return { impactMs: 0, totalMs: BIBEAM_REACH_MS + BIBEAM_FADE_MS };
   }
   if (mode === "attack" && u.role === "breaker") {
-    // 砲手の通常攻撃もビーム（ルールは隣の敵1体のまま）。踏み込まず、撃った瞬間に当たる
-    return { impactMs: 0, totalMs: Math.max(ATTACK_BEAM_FIRE_MS, HIT_FLASH_MS) };
+    // 砲手の通常攻撃もビーム（ルールは隣の敵1体のまま）。踏み込まず、すぐ撃つ（当たるのは、ビームの先が届いたとき）
+    return { impactMs: 0, totalMs: Math.max(attackBeamReachMs() + ATTACK_BEAM_FADE_MS, HIT_FLASH_MS) };
   }
   if (mode === "small" && u.role === "guard" && GUARD_SMALL_IS_CHARGE) {
-    // 突進は、盾役そのものが進む（踏み込みの演出は出さない）。動き出した瞬間に当たる
+    // 突進は、盾役そのものが進む（踏み込みの演出は出さない）。当たるのは、盾役がその敵にぶつかったとき
     return { impactMs: 0, totalMs: GUARD_CHARGE_MS };
   }
   if (u.role === "chaser") {
@@ -2711,10 +2725,10 @@ function playSkillLead(u, mode, x, y) {
       return { impactMs: CHASER_BURST_MS, totalMs: CHASER_BURST_MS };
     }
     if (mode === "small") {
-      // 撃ち逃げ：ため無しで、撃った瞬間に当たる
-      return { impactMs: 0, totalMs: BIBEAM_FIRE_MS };
+      // 撃ち逃げ：ため無しで、すぐ撃つ（当たるのは、ビームの先が届いたとき）
+      return { impactMs: 0, totalMs: BIBEAM_REACH_MS + BIBEAM_FADE_MS };
     }
-    // 通常攻撃：踏み込まず、弾が飛ぶ。撃った瞬間に当たる
+    // 通常攻撃：踏み込まず、弾が飛ぶ。当たるのは、弾が届いたとき
     return { impactMs: 0, totalMs: Math.max(CHASE_SHOT_MS, HIT_FLASH_MS) };
   }
   // 通常攻撃・押し返しは踏み込んでから当たる
@@ -2724,8 +2738,104 @@ function playSkillLead(u, mode, x, y) {
   return { impactMs: LUNGE_MS / 2, totalMs: LUNGE_MS / 2 + after };
 }
 
-// 当たった瞬間：盤面を変えて、当たった後の演出を出す
-function applySkillHits(u, mode, x, y, hits, refs) {
+// 砲手の通常攻撃のビームが、伸びきるまでの時間（相手のマスの真ん中に ATTACK_BEAM_REACH_MS で届く速さで、奥のふちまで伸びる）
+function attackBeamReachMs() {
+  return ATTACK_BEAM_REACH_MS * (ATTACK_BEAM_CELLS + BEAM_END_EXTRA_CELLS) / ATTACK_BEAM_CELLS;
+}
+// ビームの先が、撃った味方から dist マス先のマスの真ん中に届くまでの時間
+// fullCells はビームが伸びきる長さ（マス）、reachMs は伸びきるまでの時間
+function beamArriveMs(dist, fullCells, reachMs) {
+  return Math.round(reachMs * Math.min(1, dist / fullCells));
+}
+// 技のエフェクトが、それぞれの当たり（hits）の相手に届くまでの時間（当たり始めの時点から数えた ms）の一覧
+// 盤面を変える前に呼ぶ（味方の今の位置から計算する）。届く前にダメージが出ないよう、HPはこの時刻に変える
+function skillHitDelays(u, mode, x, y, hits) {
+  const delays = [];
+  const dx = Math.sign(x - u.x);
+  const dy = Math.sign(y - u.y);
+  for (const h of hits) {
+    const dist = manhattan(u.x, u.y, h.x, h.y);
+    let ms = 0;
+    if (u.role === "breaker" && mode === "big") {
+      // ビビビーム：壁で止まるなら壁の手前のふちまで、止まらないなら盤面の端まで伸びる
+      let fullCells = boardLongSide();
+      if (beamBlocked(u, dx, dy)) { fullCells = skillEffectCells(u, mode, x, y).length + BEAM_END_EXTRA_CELLS; }
+      ms = beamArriveMs(dist, fullCells, BEAM_FIRE_MS);
+    } else if ((u.role === "breaker" || u.role === "chaser") && mode === "small") {
+      // ビビーム・撃ち逃げ：範囲の端（最後のマスの奥のふち）まで伸びる
+      ms = beamArriveMs(dist, skillEffectCells(u, mode, x, y).length + BEAM_END_EXTRA_CELLS, BIBEAM_REACH_MS);
+    } else if (u.role === "breaker" && mode === "attack") {
+      ms = beamArriveMs(dist, ATTACK_BEAM_CELLS + BEAM_END_EXTRA_CELLS, attackBeamReachMs());
+    } else if (u.role === "chaser" && mode === "attack") {
+      // 弾が届いたとき
+      ms = CHASE_SHOT_MS;
+    } else if (u.role === "guard" && mode === "small" && GUARD_SMALL_IS_CHARGE) {
+      // 突進：盾役がその敵にぶつかったとき（隣の敵は動き出した瞬間、2マス先の敵は1マス進んだとき）
+      ms = Math.round(GUARD_CHARGE_MS * (dist - 1) / GUARD_CHARGE_DISTANCE);
+    } else if (u.role === "guard" && mode === "big") {
+      // 吹き飛ばし：輪が隣のマスまで広がったころ
+      ms = Math.round(BLAST_RING_MS * BLAST_HIT_RATE);
+    }
+    delays.push(ms);
+  }
+  return delays;
+}
+// 当たり1つを盤面に入れる：HPを変えて、ダメージ数字と命中の演出を出し、のけぞり・吹き飛び・押し出しを始める
+function applyOneHit(u, hit, ref) {
+  if (!ref || ref.hp <= 0) { return; }
+  const before = ref.hp;
+  ref.hp = hpAfter(ref, hit);
+  addHitFx(ref.x, ref.y, Math.abs(ref.hp - before), hit.heal);
+  // ダメージで、押し出されないときは、その場でのけぞる（押し出しは滑る演出があるので重ねない）
+  if (!hit.heal && !hit.push && !hit.fly && ref.hp > 0) {
+    addKnockFx(ref, u.x, u.y);
+  }
+  // 突進で吹き飛ぶ敵：飛ぶ先へ移して、滑る絵を出す（動けなかった敵は、その場でのけぞる）。ぶつかるときは画面を揺らす
+  if (hit.fly && hit.fly.bumped) { addShake(SHAKE_PX); }
+  if (hit.fly && ref.type && ref.hp > 0) {
+    const flyFromX = ref.x;
+    const flyFromY = ref.y;
+    ref.x = hit.fly.toX;
+    ref.y = hit.fly.toY;
+    if (ref.x !== flyFromX || ref.y !== flyFromY) {
+      addFx("slide", GUARD_CHARGE_MS, { pieceKind: "enemy", id: ref.id, fromX: flyFromX, fromY: flyFromY });
+    } else {
+      addKnockFx(ref, u.x, u.y);
+    }
+  }
+  if (hit.push && ref.type && ref.hp > 0) {
+    const fromX = ref.x;
+    const fromY = ref.y;
+    pushEnemy(ref, hit.push.dx, hit.push.dy, hit.push.dist);
+    if (ref.x !== fromX || ref.y !== fromY) {
+      addFx("slide", PUSH_SLIDE_MS, { pieceKind: "enemy", id: ref.id, fromX: fromX, fromY: fromY });
+    }
+  }
+}
+// 当たった瞬間に時間を止めて、画面を揺らす。1体目（first）は技の大きさに合わせて長く止めてカメラも寄せ、2体目以降は短く止める
+function playHitStop(mode, hit, first) {
+  if (!first) {
+    startHitstop(HITSTOP_CHAIN_MS);
+    addShake(SHAKE_ATTACK_PX);
+    return;
+  }
+  if (mode === "big") {
+    startHitstop(HITSTOP_BIG_MS);
+    addShake(SHAKE_PX);
+    startZoomPunch(hit.x, hit.y, IMPACT_ZOOM_BIG_RATE);
+  } else if (mode === "small") {
+    startHitstop(HITSTOP_SMALL_MS);
+    addShake(SHAKE_SMALL_PX);
+    startZoomPunch(hit.x, hit.y, IMPACT_ZOOM_RATE);
+  } else {
+    startHitstop(HITSTOP_ATTACK_MS);
+    addShake(SHAKE_ATTACK_PX);
+    startZoomPunch(hit.x, hit.y, IMPACT_ZOOM_RATE);
+  }
+}
+// 技を撃つ：エフェクト（ビーム・弾・輪・突進）を出して、それぞれの相手に届いた時刻（delays[i] ms 後）にHPを変える
+// delays は skillHitDelays で先に計算したもの。onFirstHit は、最初の相手に当たった瞬間に1回呼ぶ（立ち絵をのけぞらせる用）
+function applySkillHits(u, mode, x, y, hits, refs, delays, onFirstHit) {
   const dx = Math.sign(x - u.x);
   const dy = Math.sign(y - u.y);
   // 突進：盤面を変える前に、盾役の止まるマスを計算しておく（予測と同じ計算）
@@ -2734,9 +2844,9 @@ function applySkillHits(u, mode, x, y, hits, refs) {
   if (isCharge) {
     charge = chargePlan(u, dx, dy);
   }
-  // 技ごとの当たった後の演出
+  // 技ごとのエフェクト（ここから相手へ伸びる・飛ぶ・広がる）
   if (mode === "big" && u.role === "breaker") {
-    addFx("beam", BEAM_FIRE_MS + BEAM_FADE_MS, { x: u.x, y: u.y, dx: dx, dy: dy, cells: skillEffectCells(u, mode, x, y).length, blocked: beamBlocked(u, dx, dy) });
+    addFx("beam", BEAM_FIRE_MS + BEAM_FADE_MS, { x: u.x, y: u.y, dx: dx, dy: dy, cells: skillEffectCells(u, mode, x, y).length, blocked: beamBlocked(u, dx, dy), reachMs: BEAM_FIRE_MS });
   } else if (mode === "big" && u.role === "guard") {
     addFx("ring", BLAST_RING_MS, { x: u.x, y: u.y });
   } else if (mode === "big" && u.role === "support") {
@@ -2745,84 +2855,61 @@ function applySkillHits(u, mode, x, y, hits, refs) {
       addFx("heal", HEAL_PARTICLE_MS, { x: h.x, y: h.y });
     }
   } else if (mode === "small" && u.role === "breaker") {
-    addFx("beam", BIBEAM_FIRE_MS, { x: u.x, y: u.y, dx: dx, dy: dy, cells: skillEffectCells(u, mode, x, y).length, blocked: true, widthRate: BIBEAM_LINE_RATE });
+    addFx("beam", BIBEAM_REACH_MS + BIBEAM_FADE_MS, { x: u.x, y: u.y, dx: dx, dy: dy, cells: skillEffectCells(u, mode, x, y).length, blocked: true, widthRate: BIBEAM_LINE_RATE, reachMs: BIBEAM_REACH_MS });
   } else if (mode === "attack" && u.role === "breaker") {
     // 隣のマスの奥のふちまでの、短くて細いビーム
-    addFx("beam", ATTACK_BEAM_FIRE_MS, { x: u.x, y: u.y, dx: dx, dy: dy, cells: 1, blocked: true, widthRate: ATTACK_BEAM_LINE_RATE });
+    addFx("beam", attackBeamReachMs() + ATTACK_BEAM_FADE_MS, { x: u.x, y: u.y, dx: dx, dy: dy, cells: ATTACK_BEAM_CELLS, blocked: true, widthRate: ATTACK_BEAM_LINE_RATE, reachMs: attackBeamReachMs() });
   } else if (mode === "big" && u.role === "chaser") {
     // 連射：CHASE_BURST_TURNS ターンの間、追撃が CHASE_BURST_SHOTS 発になる（連射中に使い直すと、そこから数え直す）
     u.burstTurns = CHASE_BURST_TURNS;
   } else if (mode === "small" && u.role === "chaser") {
     // 撃ち逃げ：細いビーム
-    addFx("beam", BIBEAM_FIRE_MS, { x: u.x, y: u.y, dx: dx, dy: dy, cells: skillEffectCells(u, mode, x, y).length, blocked: true, widthRate: ATTACK_BEAM_LINE_RATE });
+    addFx("beam", BIBEAM_REACH_MS + BIBEAM_FADE_MS, { x: u.x, y: u.y, dx: dx, dy: dy, cells: skillEffectCells(u, mode, x, y).length, blocked: true, widthRate: ATTACK_BEAM_LINE_RATE, reachMs: BIBEAM_REACH_MS });
   } else if (mode === "attack" && u.role === "chaser") {
     // 通常攻撃：相手まで飛ぶ小さい弾
     addFx("shot", CHASE_SHOT_MS, { fromX: u.x, fromY: u.y, toX: x, toY: y });
-  } else if (isCharge) {
-    // ぶつかった敵がいたら、画面を揺らす
-    let anyBump = false;
-    for (const h of hits) {
-      if (h.fly && h.fly.bumped) { anyBump = true; }
-    }
-    if (anyBump) { addShake(SHAKE_PX); }
-  } else if (mode === "small" && u.role === "guard") {
+  } else if (mode === "small" && u.role === "guard" && !isCharge) {
     addFx("arc", PUSH_ARC_MS, { x: x, y: y, dx: dx, dy: dy });
   } else if (mode === "small" && u.role === "support") {
     addFx("heal", HEAL_PARTICLE_MS, { x: x, y: y });
   }
-  // 当たった瞬間に時間を止める（技が大きいほど長く。回復は止めない）
-  // あわせて、画面を揺らし、当たった相手（1体目）へカメラを一時的に寄せる
-  if (hits.length > 0 && u.role !== "support") {
-    if (mode === "big") {
-      startHitstop(HITSTOP_BIG_MS);
-      addShake(SHAKE_PX);
-      startZoomPunch(hits[0].x, hits[0].y, IMPACT_ZOOM_BIG_RATE);
-    } else if (mode === "small") {
-      startHitstop(HITSTOP_SMALL_MS);
-      addShake(SHAKE_SMALL_PX);
-      startZoomPunch(hits[0].x, hits[0].y, IMPACT_ZOOM_RATE);
-    } else {
-      startHitstop(HITSTOP_ATTACK_MS);
-      addShake(SHAKE_ATTACK_PX);
-      startZoomPunch(hits[0].x, hits[0].y, IMPACT_ZOOM_RATE);
-    }
-  } else if (mode === "big" && u.role !== "support" && u.role !== "chaser") {
-    // 何にも当たらなかった大技（ビーム・吹き飛ばし）も、画面は揺らす
+  // 何にも当たらなかった大技（ビーム・吹き飛ばし）も、画面は揺らす
+  if (hits.length === 0 && mode === "big" && u.role !== "support" && u.role !== "chaser") {
     addShake(SHAKE_PX);
   }
-  // HPを変える（押し出しは滑る演出付き）
-  for (let i = 0; i < hits.length; i++) {
-    const ref = refs[i];
-    if (!ref || ref.hp <= 0) { continue; }
-    const before = ref.hp;
-    ref.hp = hpAfter(ref, hits[i]);
-    addHitFx(ref.x, ref.y, Math.abs(ref.hp - before), hits[i].heal);
-    // ダメージで、押し出されないときは、その場でのけぞる（押し出しは滑る演出があるので重ねない）
-    if (!hits[i].heal && !hits[i].push && !hits[i].fly && ref.hp > 0) {
-      addKnockFx(ref, u.x, u.y);
+  // 当たりを、届く時刻ごとにまとめる（同じ時刻のものは一緒に当てる）
+  const times = [];
+  for (const ms of delays) {
+    if (times.indexOf(ms) < 0) { times.push(ms); }
+  }
+  times.sort(function (a, b) { return a - b; });
+  let firstDone = false;   // 最初の相手に当たったか
+  // その時刻の当たりを全部当てる
+  function applyAt(ms) {
+    let hitAny = null;
+    for (let i = 0; i < hits.length; i++) {
+      if (delays[i] !== ms) { continue; }
+      applyOneHit(u, hits[i], refs[i]);
+      if (!hitAny) { hitAny = hits[i]; }
     }
-    // 突進で吹き飛ぶ敵：飛ぶ先へ移して、滑る絵を出す（動けなかった敵は、その場でのけぞる）
-    if (hits[i].fly && ref.type && ref.hp > 0) {
-      const flyFromX = ref.x;
-      const flyFromY = ref.y;
-      ref.x = hits[i].fly.toX;
-      ref.y = hits[i].fly.toY;
-      if (ref.x !== flyFromX || ref.y !== flyFromY) {
-        addFx("slide", GUARD_CHARGE_MS, { pieceKind: "enemy", id: ref.id, fromX: flyFromX, fromY: flyFromY });
-      } else {
-        addKnockFx(ref, u.x, u.y);
-      }
+    // 時間を止める・揺らす（回復は止めない）
+    if (hitAny && u.role !== "support") {
+      playHitStop(mode, hitAny, !firstDone);
     }
-    if (hits[i].push && ref.type && ref.hp > 0) {
-      const fromX = ref.x;
-      const fromY = ref.y;
-      pushEnemy(ref, hits[i].push.dx, hits[i].push.dy, hits[i].push.dist);
-      if (ref.x !== fromX || ref.y !== fromY) {
-        addFx("slide", PUSH_SLIDE_MS, { pieceKind: "enemy", id: ref.id, fromX: fromX, fromY: fromY });
-      }
+    if (hitAny && !firstDone) {
+      firstDone = true;
+      if (onFirstHit) { onFirstHit(); }
+    }
+    cleanup();
+  }
+  for (const ms of times) {
+    if (ms <= 0) {
+      applyAt(ms);
+    } else {
+      later(ms, function () { applyAt(ms); });
     }
   }
-  // 突進：盾役を止まるマスへ移して、滑る絵を出す
+  // 突進：盾役を止まるマスへ移して、滑る絵を出す（敵は、ぶつかった時刻に吹き飛ぶ）
   if (charge && (charge.dest.x !== u.x || charge.dest.y !== u.y)) {
     const guardFromX = u.x;
     const guardFromY = u.y;
@@ -4876,8 +4963,8 @@ function drawFx() {
     } else if (f.kind === "beam") {
       // 端まで伸びて、ゆっくり消える
       const c = cellCenter(f.x, f.y);
-      // 小技（ビビーム）は大技と同じ割合で伸びて消える
-      const fireRate = BEAM_FIRE_MS / (BEAM_FIRE_MS + BEAM_FADE_MS);
+      // 伸びきるまでの時間（reachMs）が全体に占める割合。残りの時間で消える
+      const fireRate = f.reachMs / f.dur;
       let reach = 1;
       let alpha = 1;
       if (t < fireRate) {
@@ -4888,7 +4975,7 @@ function drawFx() {
       // 壁で止まるときは壁の手前のふちまで、止まらないときは盤面の外まで伸ばす
       let full = CELL_SIZE * boardLongSide();
       if (f.blocked) {
-        full = CELL_SIZE * f.cells + CELL_SIZE / 2;
+        full = CELL_SIZE * (f.cells + BEAM_END_EXTRA_CELLS);
       }
       const len = full * reach;
       let w = CELL_SIZE * BEAM_WIDTH_RATE;
