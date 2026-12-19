@@ -118,6 +118,8 @@
   #storyScreen { position: absolute; inset: 0; z-index: 40; display: none; flex-direction: column; justify-content: center; cursor: pointer; opacity: 0; user-select: none; }
   #storyLines { margin: 0 auto; color: #dfe2ea; }
   #storyLines p { margin: 0; min-height: 1em; }
+  /* 背景の絵（章の始まりと終わりの場面）。画面いっぱいに敷いて、その上に立ち絵と会話の枠を出す。絵と暗さはJSから入れる */
+  #storyBg { position: absolute; inset: 0; z-index: 38; display: none; opacity: 0; background-color: #07080b; background-size: cover; background-position: center; pointer-events: none; }
   /* 画面下の会話の枠（ステージの中の出来事）。盤面は見せたままで、画面全体を覆う透明の層がクリックを受ける */
   #talkLayer { position: absolute; inset: 0; z-index: 39; display: none; cursor: pointer; user-select: none; }
   #talkBox { position: absolute; box-sizing: border-box; display: flex; align-items: stretch; background: rgba(12,14,20,0.94); border: calc(2px * var(--ui)) solid #555b72; border-radius: calc(8px * var(--ui)); overflow: hidden; }
@@ -194,6 +196,8 @@
     <div class="storyHint" id="storyHint"></div>
     <button class="storySkip" id="btnStorySkip"></button>
   </div>
+  <!-- 物語の文章：背景の絵（会話の枠と立ち絵の下に敷く） -->
+  <div id="storyBg"></div>
   <!-- 物語の文章：画面下の会話の枠 -->
   <div id="talkLayer">
     <div class="storyStandee" id="talkStandee"></div>
@@ -462,50 +466,65 @@ const STANDEE_MOTION_STYLE = {
 const STORY_STANDEE_FALLBACK_FONT_PX = 40;     // 立ち絵の絵がない役の、仮の枠に出す文字の大きさ（px。UI_SCALE倍して使う）
 const STORY_HINT_TEXT = "クリックで進む";      // 文が出きったときに右下へ出す案内
 const STORY_SKIP_TEXT = "スキップ";            // 飛ばすボタンの文字
+const STORY_DARK_SCREEN = false;               // 背景の絵の場面を、前の「真っ暗な画面いっぱいの文章」で出すか（true にすると前の形に戻る。文だけを並べ、話す人は出さない）
+const STORY_BG_DIM_ALPHA = 0.25;               // 背景の絵にかぶせる暗さ（0 でそのまま、1 で真っ黒。立ち絵と文字を見やすくする）
+// 背景の絵のファイル（場面ごとに1枚。仮の絵。本番の絵ができたら同じ名前で差し替える）
+const STORY_BG_IMAGES = {
+  prologue_before: "images/bg_prologue_before.svg",   // 序・始まる前：がれきの中で目が覚めた場所。遠くに小さく塔
+  prologue_after: "images/bg_prologue_after.svg",     // 序・勝ったあと：動かなくなった異形の残骸と、先へ続く道
+  ch1_before: "images/bg_ch1_before.svg",             // 1章・始まる前：荒れた一本道。塔はまだ小さい
+  ch1_after: "images/bg_ch1_after.svg",               // 1章・勝ったあと：同じ道の先。塔から電波の輪が広がっている
+  ch2_before: "images/bg_ch2_before.svg",             // 2章・始まる前：壁に囲まれた行き止まりの路地
+  ch2_after: "images/bg_ch2_after.svg",               // 2章・勝ったあと：戦いのあとの路地。出口が開けている
+  ch3_before: "images/bg_ch3_before.svg",             // 3章・始まる前：丘の上から見下ろす平地。遠くに小さな光
+  ch3_after: "images/bg_ch3_after.svg",               // 3章・勝ったあと：三人で歩く道。塔が少し近い
+};
 // 文章の出し方
 const STORY_KIND = {
-  screen: "screen",   // 暗い画面いっぱいの文章（章の始まりと終わり）
-  talk: "talk",       // 画面下の会話の枠（ステージの中の出来事）
+  picture: "picture", // 背景の絵1枚の上に、立ち絵と会話の枠（章の始まりと終わり）
+  screen: "screen",   // 暗い画面いっぱいの文章（今は使っていない。STORY_DARK_SCREEN で、背景の絵の場面をこの形に戻せる）
+  talk: "talk",       // 盤面の上に、立ち絵と会話の枠（ステージの中の出来事）
 };
 // 会話に出す名前（役ごと）。名前が付く前は、役の名前（砲手・盾役・小砲手）を出す
 const STORY_NAMES = { breaker: "ホウシュ", guard: "タテ", chaser: "コホウ" };
 // 文章のデータ。場面ごとに並べる（ステージの表の story から、場面の名前で呼ぶ）
 //  kind  : 出し方（STORY_KIND）
+//  bg    : 背景の絵（STORY_BG_IMAGES の名前。kind が picture の場面に書く）
 //  named : この場面が始まる時点で、もう名前が付いている役
 //  lines : 文の並び。text が文。会話は who（しゃべる役）を書く。names は「この文で名前が付く役」（次の文から、その役は名前で出る）
 const STORY_TEXT = {
   // ----- 序 -----
-  prologue_before: { kind: STORY_KIND.screen, named: [], lines: [
-    { text: "目が覚めた。" },
-    { text: "ここがどこかは知らない。私が誰かも知らない。名前も出てこない。" },
-    { text: "遠くに塔が見える。あそこから、変な電波が出てるみたい。" },
-    { text: "行ってみよう。" },
-    { text: "……その前に、何かいる。機械みたいで、うねうねしてる。こっちに来る。" },
-    { text: "両手でピースをしたら、光が出た。出るんだ。じゃあ、これで。" },
+  prologue_before: { kind: STORY_KIND.picture, bg: "prologue_before", named: [], lines: [
+    { who: "breaker", text: "目が覚めた" },
+    { who: "breaker", text: "ここがどこかは知らない。私が誰かも知らない。名前も出てこない" },
+    { who: "breaker", text: "遠くに塔が見える。あそこから、変な電波が出てるみたい" },
+    { who: "breaker", text: "行ってみよう" },
+    { who: "breaker", text: "……その前に、何かいる。機械みたいで、うねうねしてる。こっちに来る" },
+    { who: "breaker", text: "両手でピースをしたら、光が出た。出るんだ。じゃあ、これで" },
   ] },
-  prologue_after: { kind: STORY_KIND.screen, named: [], lines: [
-    { text: "倒せた。ピースは強い。" },
-    { text: "塔はまだ遠い。歩こう。" },
+  prologue_after: { kind: STORY_KIND.picture, bg: "prologue_after", named: [], lines: [
+    { who: "breaker", text: "倒せた。ピースは強い" },
+    { who: "breaker", text: "塔はまだ遠い。歩こう" },
   ] },
   // ----- 1章 -----
-  ch1_before: { kind: STORY_KIND.screen, named: [], lines: [
-    { text: "歩いた。塔はあまり近づいてない。" },
-    { text: "代わりに、さっきのうねうねが増えた。三つ。" },
-    { text: "何回か撃つと、体の中に何かがたまる感じがする。たまったら、もっと太いのが出せそう。" },
-    { text: "試してみる。" },
+  ch1_before: { kind: STORY_KIND.picture, bg: "ch1_before", named: [], lines: [
+    { who: "breaker", text: "歩いた。塔はあまり近づいてない" },
+    { who: "breaker", text: "代わりに、さっきのうねうねが増えた。三つ" },
+    { who: "breaker", text: "何回か撃つと、体の中に何かがたまる感じがする。たまったら、もっと太いのが出せそう" },
+    { who: "breaker", text: "試してみる" },
   ] },
-  ch1_after: { kind: STORY_KIND.screen, named: [], lines: [
-    { text: "太いのが出た。まとめて抜けた。" },
-    { text: "少し疲れた。でも歩ける。" },
-    { text: "塔のほうから、ずっと同じ音がしてる。呼ばれてるのかもしれないし、関係ないのかもしれない。" },
-    { text: "行けば分かる。" },
+  ch1_after: { kind: STORY_KIND.picture, bg: "ch1_after", named: [], lines: [
+    { who: "breaker", text: "太いのが出た。まとめて抜けた" },
+    { who: "breaker", text: "少し疲れた。でも歩ける" },
+    { who: "breaker", text: "塔のほうから、ずっと同じ音がしてる。呼ばれてるのかもしれないし、関係ないのかもしれない" },
+    { who: "breaker", text: "行けば分かる" },
   ] },
   // ----- 2章 -----
-  ch2_before: { kind: STORY_KIND.screen, named: [], lines: [
-    { text: "うねうねが、今度はたくさんいる。" },
-    { text: "数えた。五つ。こっちは一人。" },
-    { text: "足りない気がする。でも、後ろは行き止まりだった。" },
-    { text: "やるだけやってみる。" },
+  ch2_before: { kind: STORY_KIND.picture, bg: "ch2_before", named: [], lines: [
+    { who: "breaker", text: "うねうねが、今度はたくさんいる" },
+    { who: "breaker", text: "数えた。五つ。こっちは一人" },
+    { who: "breaker", text: "足りない気がする。でも、後ろは行き止まりだった" },
+    { who: "breaker", text: "やるだけやってみる" },
   ] },
   ch2_arrive: { kind: STORY_KIND.talk, named: [], lines: [
     { who: "guard", text: "どけ。邪魔だ" },
@@ -518,18 +537,21 @@ const STORY_TEXT = {
     { who: "breaker", text: "便利でしょ" },
     { who: "guard", text: "話はあとだ。まだいる。片づけるぞ" },
   ] },
-  ch2_after: { kind: STORY_KIND.screen, named: ["breaker", "guard"], lines: [
-    { text: "片づいた。" },
-    { text: "タテは強い。ぶつかると、うねうねが飛んでいく。" },
-    { text: "「どこに行くの」と聞いたら、「決めてない」と言われた。" },
-    { text: "「じゃあ塔まで一緒に行こう」と言ったら、少し黙ってから「好きにしろ」と言われた。" },
-    { text: "好きにする。二人になった。" },
+  ch2_after: { kind: STORY_KIND.picture, bg: "ch2_after", named: ["breaker", "guard"], lines: [
+    { who: "breaker", text: "片づいた。タテは強いね。ぶつかると、うねうねが飛んでいく" },
+    { who: "guard", text: "見てないで手を動かせ" },
+    { who: "breaker", text: "動かしてた。タテはどこに行くの？" },
+    { who: "guard", text: "決めてない" },
+    { who: "breaker", text: "じゃあ、塔まで一緒に行こう" },
+    { who: "guard", text: "……好きにしろ" },
+    { who: "breaker", text: "好きにする" },
   ] },
   // ----- 3章 -----
-  ch3_before: { kind: STORY_KIND.screen, named: ["breaker", "guard"], lines: [
-    { text: "タテと歩いてる。タテはあまりしゃべらない。私がしゃべるから、ちょうどいい。" },
-    { text: "遠くで、小さい音がした。ぽん、ぽん、って。" },
-    { text: "誰かが撃ってる。うねうねに囲まれて。" },
+  ch3_before: { kind: STORY_KIND.picture, bg: "ch3_before", named: ["breaker", "guard"], lines: [
+    { who: "breaker", text: "タテはあまりしゃべらないね。私がしゃべるから、ちょうどいい" },
+    { who: "guard", text: "ちょうどよくはない" },
+    { who: "breaker", text: "……今、音がした。ぽん、ぽん、って" },
+    { who: "guard", text: "誰かが撃ってる。囲まれてるな" },
   ] },
   ch3_start: { kind: STORY_KIND.talk, named: ["breaker", "guard"], lines: [
     { who: "chaser", text: "こ、来ないで……来ないでってば……" },
@@ -553,11 +575,14 @@ const STORY_TEXT = {
     { who: "chaser", text: "う、うん……。あの、後ろにいていい……？" },
     { who: "guard", text: "好きにしろ。前には出るな" },
   ] },
-  ch3_after: { kind: STORY_KIND.screen, named: ["breaker", "guard", "chaser"], lines: [
-    { text: "三人になった。" },
-    { text: "コホウは後ろを歩く。振り返ると、ちゃんといる。" },
-    { text: "タテが、たまに歩く速さを落としてる。コホウに合わせてるんだと思う。言うと怒るから言わない。" },
-    { text: "塔はまだ遠い。でも、前より少し近い。" },
+  ch3_after: { kind: STORY_KIND.picture, bg: "ch3_after", named: ["breaker", "guard", "chaser"], lines: [
+    { who: "breaker", text: "三人になった" },
+    { who: "chaser", text: "あ、あの、ついていっていいんだよね……？" },
+    { who: "guard", text: "さっきそう言っただろ。遅れるなよ" },
+    { who: "breaker", text: "タテ、歩くの遅くなった。コホウに合わせてる？" },
+    { who: "guard", text: "合わせてない" },
+    { who: "chaser", text: "あ、ありがとう……" },
+    { who: "guard", text: "合わせてないと言った" },
   ] },
 };
 
@@ -1411,6 +1436,11 @@ function playStory(key, onDone) {
   showStoryDom();
   refreshUIIfReady();   // 戦闘用の立ち絵を消す
 }
+// 今の場面を、実際にどの形で出すか（背景の絵の場面は、STORY_DARK_SCREEN が true なら前の真っ暗な画面で出す）
+function storyShownKind() {
+  if (story.scene.kind === STORY_KIND.picture && STORY_DARK_SCREEN) { return STORY_KIND.screen; }
+  return story.scene.kind;
+}
 // 文章が出ているか
 function storyActive() {
   return story !== null;
@@ -1422,40 +1452,63 @@ function storySpeakerName(role) {
   }
   return ROLE_DEFS[role].name;
 }
-// 文章の層を出す（暗い画面はふわっと出す）
+// ふわっと出す：el を出して、不透明にしていく（消す予約があれば取り消す）
+function fadeInStoryLayer(el, display) {
+  storyFadeToken++;
+  const token = storyFadeToken;
+  el.style.display = display;
+  el.style.opacity = "0";
+  setTimeout(function () {
+    if (token === storyFadeToken) { el.style.opacity = "1"; }
+  }, 0);
+}
+// ふわっと消す：el を透明にしていき、消えきったら片づける
+function fadeOutStoryLayer(el) {
+  storyFadeToken++;
+  const token = storyFadeToken;
+  el.style.opacity = "0";
+  setTimeout(function () {
+    if (token === storyFadeToken) { el.style.display = "none"; }
+  }, STORY_FADE_MS);
+}
+// 文章の層を出す（背景の絵と、暗い画面は、ふわっと出す）
 function showStoryDom() {
   const screen = $("storyScreen");
   const talk = $("talkLayer");
+  const bg = $("storyBg");
   // 場面が変わったら、同じ役でも立ち絵を出し直す（出てきたときの跳ねをやり直す）
   $("storyStandee").dataset.role = "";
   $("talkStandee").dataset.role = "";
-  if (story.scene.kind === STORY_KIND.screen) {
-    storyFadeToken++;   // 消す予約があれば取り消す
-    const token = storyFadeToken;
+  const kind = storyShownKind();
+  if (kind === STORY_KIND.screen) {
     talk.style.display = "none";
-    screen.style.display = "flex";
+    bg.style.display = "none";
     screen.style.pointerEvents = "auto";
-    screen.style.opacity = "0";
-    setTimeout(function () {
-      if (token === storyFadeToken) { screen.style.opacity = "1"; }
-    }, 0);
+    fadeInStoryLayer(screen, "flex");
+  } else if (kind === STORY_KIND.picture) {
+    // 背景の絵に、暗さを1枚かぶせて敷く。その上に会話の枠と立ち絵
+    const dim = "rgba(0,0,0," + STORY_BG_DIM_ALPHA + ")";
+    bg.style.backgroundImage = "linear-gradient(" + dim + "," + dim + "), url(" + STORY_BG_IMAGES[story.scene.bg] + ")";
+    screen.style.display = "none";
+    fadeInStoryLayer(bg, "block");
+    talk.style.display = "block";
   } else {
+    // 盤面の上の会話：背景の絵が消えていく途中でも、そのまま重ねて出す
     talk.style.display = "block";
   }
   renderStory();
 }
-// 文章の層を消す（暗い画面はふわっと消す。消えるまでの間は、クリックを下へ通す）
+// 文章の層を消す（背景の絵と、暗い画面は、ふわっと消す。消えるまでの間は、クリックを下へ通す）
 function hideStoryDom() {
   $("talkLayer").style.display = "none";
   const screen = $("storyScreen");
+  const bg = $("storyBg");
   if (screen.style.display === "flex") {
-    storyFadeToken++;
-    const token = storyFadeToken;
-    screen.style.opacity = "0";
     screen.style.pointerEvents = "none";
-    setTimeout(function () {
-      if (token === storyFadeToken) { screen.style.display = "none"; }
-    }, STORY_FADE_MS);
+    fadeOutStoryLayer(screen);
+  }
+  if (bg.style.display === "block") {
+    fadeOutStoryLayer(bg);
   }
 }
 // 文章をすぐ消す（ステージを始め直すとき。onDone は呼ばない）
@@ -1465,6 +1518,7 @@ function closeStoryNow() {
   storyFadeToken++;
   $("talkLayer").style.display = "none";
   $("storyScreen").style.display = "none";
+  $("storyBg").style.display = "none";
 }
 // 今の文を、出きったぶんと残りに分ける2つの入れ物を作る（残りは見えないまま場所だけ取るので、折り返しの位置が変わらない）
 function makeStoryLineSpans(parent) {
@@ -1516,7 +1570,7 @@ function renderStory() {
   const line = lines[story.index];
   // この文で名前が付く役は、ここから名前で出る
   if (line.names) { story.named.add(line.names); }
-  if (story.scene.kind === STORY_KIND.screen) {
+  if (storyShownKind() === STORY_KIND.screen) {
     // 暗い画面：文章の上の真ん中に、ひとり語りをする役の立ち絵。その下に、画面の先頭の文から今の文までを上から並べる
     showStoryStandee($("storyStandee"), STORY_STANDEE_ROLE, false);
     const box = $("storyLines");
@@ -1576,7 +1630,7 @@ function storyTypeEndMs() {
 }
 // 立ち絵の今のずれ { x, y }（px。y は上がマイナス）。now は本当の時刻
 //  ・出てきたとき：1回跳ねる
-//  ・会話：文字が出ている間だけ弾む（役によっては左右に震える）。文字が出きったら、その弾みを終えたところで止まる
+//  ・会話（盤面の上でも、背景の絵の上でも）：文字が出ている間だけ弾む（役によっては左右に震える）。文字が出きったら、その弾みを終えたところで止まる
 //  ・暗い画面：新しい文が出るたびに1回跳ねる（最初の文は、出てきたときの跳ねがあるので跳ねない）
 function storyStandeeOffset(now) {
   const off = { x: 0, y: 0 };
@@ -1587,7 +1641,7 @@ function storyStandeeOffset(now) {
     off.y -= STANDEE_ENTER_HOP_PX * style.enter * Math.sin(Math.PI * sinceEnter / STANDEE_ENTER_MS);
   }
   const t = now - story.lineStart;
-  if (story.scene.kind === STORY_KIND.talk) {
+  if (storyShownKind() !== STORY_KIND.screen) {
     // 弾みは、文字が出きったあと、今の1回を終えたところで止める
     const period = STANDEE_TALK_BOB_MS * style.period;
     const stopAt = Math.ceil(storyTypeEndMs() / period) * period;
@@ -1627,7 +1681,7 @@ function advanceStory() {
   story.fullAt = 0;
   story.lineStart = realMs();
   // 暗い画面がいっぱいになったら、画面を消して続きを先頭から出す
-  if (story.scene.kind === STORY_KIND.screen && story.index - story.pageStart >= storyPageLines()) {
+  if (storyShownKind() === STORY_KIND.screen && story.index - story.pageStart >= storyPageLines()) {
     story.pageStart = story.index;
   }
   renderStory();
@@ -1655,6 +1709,7 @@ function applyStoryLayout() {
   const screen = $("storyScreen");
   screen.style.background = STORY_BG_COLOR;
   screen.style.transition = "opacity " + STORY_FADE_MS + "ms linear";
+  $("storyBg").style.transition = "opacity " + STORY_FADE_MS + "ms linear";
   const linesBox = $("storyLines");
   // 暗い画面の文字の大きさと幅は、横画面と縦画面でちがう
   let storyFont = STORY_FONT_PX;
