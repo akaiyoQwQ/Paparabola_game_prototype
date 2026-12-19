@@ -806,6 +806,9 @@ const STANDEE_DEFEAT_SHAKE_RATE = 0.4;   // 演出の長さのうち、揺れて
 const STANDEE_DEFEAT_SINK_PX = 60;    // 消えるまでに下へ沈む距離（px）
 const STANDEE_DEFEAT_GRAY = 1;        // 灰色にする強さ（0で色のまま、1で真っ灰色）
 const STANDEE_GAP = 12;                             // 立ち絵と、その下の欄とのすき間（px）
+// 絵の版の番号。絵のファイル（立ち絵・敵・背景）を差し替えたら、1つ上げる
+// （絵のアドレスの後ろに付ける。番号が変わるとアドレスが変わるので、ブラウザが覚えている古い絵を使わず、新しい絵を取りに行く）
+const ASSET_VERSION = 2;
 // 立ち絵の画像のパス（味方は役、敵は種類ごと。空なら仮の枠を出す）。例：breaker: "img/houshu.png"
 const STANDEE_IMAGES = {
   breaker: "images/breaker.svg",   // 砲手（仮の絵。本番の絵ができたら同じ名前で差し替える）
@@ -1502,7 +1505,7 @@ function showStoryDom() {
   } else if (kind === STORY_KIND.picture) {
     // 背景の絵に、暗さを1枚かぶせて敷く。その上に会話の枠と立ち絵
     const dim = "rgba(0,0,0," + STORY_BG_DIM_ALPHA + ")";
-    bg.style.backgroundImage = "linear-gradient(" + dim + "," + dim + "), url(" + STORY_BG_IMAGES[story.scene.bg] + ")";
+    bg.style.backgroundImage = "linear-gradient(" + dim + "," + dim + "), url(" + assetUrl(STORY_BG_IMAGES[story.scene.bg]) + ")";
     screen.style.display = "none";
     fadeInStoryLayer(bg, "block");
     talk.style.display = "block";
@@ -1565,7 +1568,7 @@ function showStoryStandee(box, role, flip) {
     box.style.width = "auto";
     const img = document.createElement("img");
     img.setAttribute("alt", "");
-    img.setAttribute("src", STANDEE_IMAGES[role]);
+    img.setAttribute("src", assetUrl(STANDEE_IMAGES[role]));
     if (flip) { img.style.transform = "scaleX(-1)"; }
     box.appendChild(img);
     // ここから、この絵を動かす（出てきた時刻を覚えておく）
@@ -6485,7 +6488,18 @@ function renderStandees() {
 }
 // 立ち絵の絵の場所。pose は "normal"（ふだん）/"ready"（構え）/"fire"（攻撃）。その姿の絵がなければ、ふだんの絵
 // elapsed：攻撃が動き出してからの時間（ミリ秒）。攻撃のコマがある役は、その時間に合うコマを返す（省くとコマは使わない）
+// 絵のファイルの場所に、版の番号を付けたアドレスを作る（絵を読むところは、必ずこれを通す）
+function assetUrl(path) {
+  return path + "?v=" + ASSET_VERSION;
+}
+// 立ち絵の絵のアドレス（版の番号つき）。絵がなければ、そのまま（空）を返す
 function standeeImagePath(key, pose, elapsed) {
+  const file = standeeImageFile(key, pose, elapsed);
+  if (!file) { return file; }
+  return assetUrl(file);
+}
+// 立ち絵の絵のファイルの場所（版の番号なし）
+function standeeImageFile(key, pose, elapsed) {
   if (pose === "ready" && STANDEE_READY_IMAGES[key]) { return STANDEE_READY_IMAGES[key]; }
   if (pose === "fire") {
     const frames = STANDEE_FIRE_FRAMES[key];
@@ -6505,7 +6519,7 @@ function preloadStandeeImages() {
     for (const key in list) {
       const paths = [].concat(list[key]);   // 1枚でも何枚でも、並びにそろえる
       for (const path of paths) {
-        if (path) { new Image().src = path; }
+        if (path) { new Image().src = assetUrl(path); }
       }
     }
   }
