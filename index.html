@@ -808,7 +808,7 @@ const STANDEE_DEFEAT_GRAY = 1;        // 灰色にする強さ（0で色のま�
 const STANDEE_GAP = 12;                             // 立ち絵と、その下の欄とのすき間（px）
 // 絵の版の番号。絵のファイル（立ち絵・敵・背景）を差し替えたら、1つ上げる
 // （絵のアドレスの後ろに付ける。番号が変わるとアドレスが変わるので、ブラウザが覚えている古い絵を使わず、新しい絵を取りに行く）
-const ASSET_VERSION = 2;
+const ASSET_VERSION = 3;
 // 立ち絵の画像のパス（味方は役、敵は種類ごと。空なら仮の枠を出す）。例：breaker: "img/houshu.png"
 const STANDEE_IMAGES = {
   breaker: "images/breaker.svg",   // 砲手（仮の絵。本番の絵ができたら同じ名前で差し替える）
@@ -821,14 +821,26 @@ const STANDEE_IMAGES = {
 // 構えの立ち絵（コマンドで攻撃か技を選んでいる間）。絵がない役は、ふだんの絵のまま
 const STANDEE_READY_IMAGES = {
   breaker: "images/breaker_ready.svg",   // 砲手：両手を頭の横へ上げかけ
+  guard: "images/guard_ready.svg",       // 盾役：盾を体に引きつけて、腰を落とす
+  chaser: "images/chaser_ready.svg",     // 小砲手：大砲を肩の高さに持ち上げて、足を開く
+  U: "images/U_ready.svg",               // 敵（ユニット狙い）：腕を後ろへ振りかぶる
+  P: "images/P_ready.svg",               // 敵（パラボラ狙い）：腕を後ろへ振りかぶる
 };
 // 攻撃の立ち絵（自分の攻撃の演出中）。絵がない役は、ふだんの絵のまま
 const STANDEE_FIRE_IMAGES = {
   breaker: "images/breaker_fire.svg",    // 砲手：頭の横でダブルピース、額の少し上からビーム
+  guard: "images/guard_fire.svg",        // 盾役：盾を前へ突き出して、体ごとぶつかる
+  chaser: "images/chaser_fire.svg",      // 小砲手：大砲の口が火を吹いて、少しのけぞる
+  U: "images/U_fire.svg",                // 敵（ユニット狙い）：腕を前へ振り下ろす
+  P: "images/P_fire.svg",                // 敵（パラボラ狙い）：腕を前へ振り下ろす
 };
 // 攻撃のコマ（構えの絵から攻撃の絵までの間に、順に出す途中の絵）。ない役は、構えからすぐ攻撃の絵に切り替わる
 const STANDEE_FIRE_FRAMES = {
   breaker: ["images/breaker_fire_1.svg", "images/breaker_fire_2.svg", "images/breaker_fire_3.svg", "images/breaker_fire_4.svg"],   // ため → 途中 → 途中 → 行きすぎ
+  guard: ["images/guard_fire_1.svg", "images/guard_fire_2.svg"],       // ため → 行きすぎ
+  chaser: ["images/chaser_fire_1.svg", "images/chaser_fire_2.svg"],    // ため → 行きすぎ
+  U: ["images/U_fire_1.svg", "images/U_fire_2.svg"],                   // ため → 行きすぎ
+  P: ["images/P_fire_1.svg", "images/P_fire_2.svg"],                   // ため → 行きすぎ
 };
 const STANDEE_FIRE_FRAME_MS = 45;     // 攻撃のコマ1枚を出している時間（ミリ秒）
 // ----- 立ち絵そのものの動き（絵を差し替えずに、動かす・大きくする・光らせる） -----
@@ -4414,8 +4426,9 @@ function runNextEnemy() {
         later(ENEMY_TURN_GAP_MS, runNextEnemy);
         return;
       }
-      // 少しためてから踏み込んで、踏み込みの半分の時点で当たる（敵の立ち絵も、ここから動き出す）
-      if (actionStandee) { actionStandee.fireStart = nowMs(); }
+      // 少しためてから踏み込んで、踏み込みの半分の時点で当たる
+      // 敵の立ち絵は、ここから構えの絵になり、ためが終わって踏み込むのと同時に、攻撃のコマと動きが始まる
+      if (actionStandee) { actionStandee.fireStart = nowMs() + ATTACK_WINDUP_MS; }
       addFx("lunge", LUNGE_MS, { pieceKind: "enemy", id: e.id, dx: Math.sign(plan.victim.x - e.x), dy: Math.sign(plan.victim.y - e.y) }, ATTACK_WINDUP_MS);
       later(ATTACK_WINDUP_MS + LUNGE_MS / 2, function () {
         plan.victim.hp -= ENEMY_ATK;
@@ -6431,24 +6444,23 @@ function renderStandees() {
   }
   // 攻撃の演出中は、攻撃した側とされた側の立ち絵を出し続ける（HPが0になったら倒れる演出）
   if (actionStandee) {
+    // 攻撃する側は、動き出すまで構えの絵、動き出したら攻撃のコマ → 攻撃の絵。殴られる側は、ふだんの絵
+    const elapsed = nowMs() - actionStandee.fireStart;
     let a = null;
     if (actionStandee.ally) {
-      // 自分の攻撃の演出中は、動き出すまで構えの絵、動き出したら攻撃のコマ → 攻撃の絵。敵に殴られているときはふだんの絵
       let pose = "normal";
-      if (actionStandee.allyActs) {
-        pose = "fire";
-        if (nowMs() < actionStandee.fireStart) { pose = "ready"; }
-      }
-      a = { key: actionStandee.ally.role, name: ROLE_DEFS[actionStandee.ally.role].name, dead: actionStandee.ally.hp <= 0, pose: pose,
-            elapsed: nowMs() - actionStandee.fireStart };
+      if (actionStandee.allyActs) { pose = actingStandeePose(actionStandee); }
+      a = { key: actionStandee.ally.role, name: ROLE_DEFS[actionStandee.ally.role].name, dead: actionStandee.ally.hp <= 0, pose: pose, elapsed: elapsed };
     }
     let en = null;
     if (actionStandee.enemy) {
-      en = { key: actionStandee.enemy.type, name: nameOf(actionStandee.enemy), dead: actionStandee.enemy.hp <= 0 };
+      let pose = "normal";
+      if (!actionStandee.allyActs) { pose = actingStandeePose(actionStandee); }
+      en = { key: actionStandee.enemy.type, name: nameOf(actionStandee.enemy), dead: actionStandee.enemy.hp <= 0, pose: pose, elapsed: elapsed };
     }
     showStandee($("standeeAlly"), a, COLORS.standeeAlly);
     showStandee($("standeeEnemy"), en, COLORS.standeeEnemy);
-    if (a) { actionStandee.shownSrc = standeeImagePath(a.key, a.pose, a.elapsed); }
+    actionStandee.shownSrc = actingStandeeSrc(actionStandee);   // 攻撃する側に、今出している絵（コマが進んだかを見るため）
     return;
   }
   const u = selectedUnit();
@@ -6485,6 +6497,23 @@ function renderStandees() {
     enemy = { key: e.type, name: nameOf(e) };
   }
   showStandee($("standeeEnemy"), enemy, COLORS.standeeEnemy);
+}
+// 攻撃する側の立ち絵の姿：動き出す時刻が決まっていなければふだん、決まっていて動き出す前なら構え、動き出したら攻撃
+function actingStandeePose(s) {
+  if (s.fireStart === Infinity) { return "normal"; }
+  if (nowMs() < s.fireStart) { return "ready"; }
+  return "fire";
+}
+// 攻撃する側の立ち絵に、今出すべき絵のアドレス（攻撃する側がいなければ空）
+function actingStandeeSrc(s) {
+  let key = "";
+  if (s.allyActs && s.ally) {
+    key = s.ally.role;
+  } else if (!s.allyActs && s.enemy) {
+    key = s.enemy.type;
+  }
+  if (key === "") { return ""; }
+  return standeeImagePath(key, actingStandeePose(s), nowMs() - s.fireStart);
 }
 // 立ち絵の絵の場所。pose は "normal"（ふだん）/"ready"（構え）/"fire"（攻撃）。その姿の絵がなければ、ふだんの絵
 // elapsed：攻撃が動き出してからの時間（ミリ秒）。攻撃のコマがある役は、その時間に合うコマを返す（省くとコマは使わない）
@@ -6582,20 +6611,16 @@ function tickStandees() {
   const elapsed = nowMs() - s.fireStart;
   if (!s.fired && elapsed >= 0) {
     s.fired = true;
+    renderStandees();   // 先に攻撃のコマへ差し替えてから動かす
     if (s.allyActs) {
-      renderStandees();   // 先に攻撃のコマへ差し替えてから動かす
       playStandeeMotion($("standeeAlly"), "fire", 1);
     } else {
       playStandeeMotion($("standeeEnemy"), "fire", -1);
     }
     return;
   }
-  // 味方が攻撃する側のときだけ、コマが進んだかを見る
-  if (s.allyActs && s.ally) {
-    let pose = "fire";
-    if (elapsed < 0) { pose = "ready"; }
-    if (standeeImagePath(s.ally.role, pose, elapsed) !== s.shownSrc) { renderStandees(); }
-  }
+  // 攻撃する側（味方でも敵でも）の、出すべき絵が変わっていたら、差し替える（構え → コマ → 攻撃の絵）
+  if (actingStandeeSrc(s) !== s.shownSrc) { renderStandees(); }
 }
 // 立ち絵の枠に出す（who が null なら隠す。前と同じ相手・同じ絵なら作り直さない）
 function showStandee(box, who, color) {
