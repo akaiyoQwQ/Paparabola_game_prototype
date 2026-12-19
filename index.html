@@ -21,7 +21,7 @@
   /* フィールドは画面いっぱい。欄はその上に重ねる */
   #stage { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
   .panel { background: rgba(20,22,30,var(--overlay-alpha)); border-radius: calc(8px * var(--ui)); }
-  #hud { position: absolute; z-index: 5; box-sizing: border-box; display: flex; flex-wrap: wrap; align-items: center; gap: calc(10px * var(--ui)); padding: calc(8px * var(--ui)) calc(12px * var(--ui)); font-size: calc(14px * var(--ui)); }
+  #hud { position: absolute; z-index: 5; box-sizing: border-box; display: flex; flex-wrap: wrap; align-items: center; gap: calc(10px * var(--ui)); padding: calc(8px * var(--ui)) calc(12px * var(--ui)); font-size: calc(14px * var(--ui) * var(--text)); }
   #topRight { position: absolute; z-index: 5; display: flex; align-items: flex-start; gap: calc(8px * var(--ui)); }
   #minimapBox { padding: calc(6px * var(--ui)); }
   .side { position: absolute; z-index: 5; width: var(--panel-w); display: flex; flex-direction: column; justify-content: flex-end; gap: calc(8px * var(--ui)); pointer-events: none; }
@@ -33,12 +33,12 @@
                     background: linear-gradient(90deg, var(--concept-from), var(--concept-to)); -webkit-background-clip: text; background-clip: text; color: transparent; }
   /* パラボラ置き場（盤面のすぐ下） */
   #tray { display: flex; align-items: center; gap: calc(10px * var(--ui)); padding: calc(8px * var(--ui)) calc(10px * var(--ui)); overflow: hidden; }
-  #tray .label { font-size: calc(13px * var(--ui)); color: #9aa0b4; white-space: nowrap; }
+  #tray .label { font-size: calc(13px * var(--ui) * var(--text)); color: #9aa0b4; white-space: nowrap; }
   #tray .icon { width: var(--tray-icon); height: var(--tray-icon); border-radius: calc(8px * var(--ui)); border: calc(1px * var(--ui)) solid #5fa8c8; background: #22394a;
                 display: flex; align-items: center; justify-content: center; color: #7fd6ff; font-size: calc(26px * var(--ui)); cursor: grab; touch-action: none; user-select: none; }
   #tray .icon.off { opacity: .35; cursor: default; }
   #tray .icon.picked { outline: calc(2px * var(--ui)) solid #7fd6ff; }
-  #tray .note { font-size: calc(12px * var(--ui)); color: #9aa0b4; }
+  #tray .note { font-size: calc(12px * var(--ui) * var(--text)); color: #9aa0b4; }
   #tray.waiting { animation: guidePulse var(--guide-pulse) ease-in-out infinite; }
   /* できることがなくなったときのターン終了ボタン（色と周期はJSの定数から入れる） */
   @keyframes endPulse { 0%,100% { box-shadow: 0 0 0 0 rgba(var(--end-glow-rgb),0.9); } 50% { box-shadow: 0 0 0 calc(6px * var(--ui)) rgba(var(--end-glow-rgb),0.2); } }
@@ -48,10 +48,10 @@
                border-radius: 50%; background: rgba(34,57,74,.9); color: #7fd6ff; font-size: calc(30px * var(--ui) * var(--screen-scale)); align-items: center; justify-content: center;
                transform: translate(-50%, -50%); }
   #hudTurn { font-weight: bold; white-space: nowrap; }
-  #hudPhase { padding: calc(2px * var(--ui)) calc(8px * var(--ui)); border-radius: calc(4px * var(--ui)); white-space: nowrap; font-size: calc(13px * var(--ui)); }
+  #hudPhase { padding: calc(2px * var(--ui)) calc(8px * var(--ui)); border-radius: calc(4px * var(--ui)); white-space: nowrap; font-size: calc(13px * var(--ui) * var(--text)); }
   #hudGauge { flex: 1; display: flex; align-items: center; gap: calc(6px * var(--ui)); min-width: calc(80px * var(--ui)); }
   .mark { position: absolute; top: 0; bottom: 0; width: calc(2px * var(--ui)); background: rgba(255,255,255,.6); }
-  #hudSpawn { color: #ff9a9a; white-space: nowrap; font-size: calc(13px * var(--ui)); }
+  #hudSpawn { color: #ff9a9a; white-space: nowrap; font-size: calc(13px * var(--ui) * var(--text)); }
   #btnMenu { padding: calc(4px * var(--ui)) calc(10px * var(--ui)); }
   .dish { color: #7fd6ff; font-size: calc(16px * var(--ui)); }
   /* 立ち絵の枠（大きさと色はJSの定数から入れる。絵がないときは仮の枠に名前を出す） */
@@ -62,8 +62,8 @@
   .standee .sName { font-size: calc(30px * var(--ui)); font-weight: bold; }
   .standee .sNote { font-size: calc(13px * var(--ui)); color: rgba(255,255,255,.7); }
   #btnEnd { position: absolute; z-index: 5; box-sizing: border-box; font-size: calc(15px * var(--ui)); }
-  .info { border-radius: calc(8px * var(--ui)); padding: calc(8px * var(--ui)) calc(10px * var(--ui)); font-size: calc(13px * var(--ui)); line-height: 1.6; min-height: calc(60px * var(--ui)); }
-  .info .name { font-size: calc(15px * var(--ui)); font-weight: bold; }
+  .info { border-radius: calc(8px * var(--ui)); padding: calc(8px * var(--ui)) calc(10px * var(--ui)); font-size: calc(13px * var(--ui) * var(--text)); line-height: 1.6; min-height: calc(60px * var(--ui)); }
+  .info .name { font-size: calc(15px * var(--ui) * var(--text)); font-weight: bold; }
   .info .hint { color: #9aa0b4; }
   .info .bar { position: relative; height: calc(6px * var(--ui)); background: rgba(0,0,0,.6); border-radius: calc(3px * var(--ui)); overflow: hidden; margin: calc(2px * var(--ui)) 0 calc(4px * var(--ui)); }
   .info .bar div { height: 100%; background: #e8e8ee; }
@@ -75,25 +75,27 @@
   /* ===== 盤面とその上に重ねるもの ===== */
   canvas { background: #2a2d38; touch-action: none; display: block; }
   #cmdMenu { display: none; position: absolute; z-index: 6; left: 0; top: 0; width: var(--cmd-menu-w); box-sizing: border-box; background: rgba(20,22,30,var(--overlay-alpha)); border: calc(1px * var(--ui)) solid #555b72; border-radius: calc(8px * var(--ui)); padding: calc(4px * var(--ui)); }
-  #cmdMenu .title { padding: calc(4px * var(--ui)) calc(8px * var(--ui)); font-size: calc(13px * var(--ui)); font-weight: bold; border-bottom: calc(1px * var(--ui)) solid #3a3f52; margin-bottom: calc(2px * var(--ui)); }
-  #cmdMenu button { display: block; width: 100%; text-align: left; margin: calc(2px * var(--ui)) 0; border: none; background: transparent; padding: calc(5px * var(--ui)) calc(8px * var(--ui)); }
+  #cmdMenu .title { padding: calc(4px * var(--ui)) calc(8px * var(--ui)); font-size: calc(13px * var(--ui) * var(--text)); font-weight: bold; border-bottom: calc(1px * var(--ui)) solid #3a3f52; margin-bottom: calc(2px * var(--ui)); }
+  #cmdMenu button { display: block; width: 100%; text-align: left; margin: calc(2px * var(--ui)) 0; border: none; background: transparent; padding: calc(5px * var(--ui)) calc(8px * var(--ui)); font-size: calc(14px * var(--ui) * var(--text)); }
   #cmdMenu button:not(:disabled):hover { background: #2f3a5c; }
   #cmdMenu .cost { float: right; color: #f0b23a; }
-  #cmdMenu .desc { display: block; font-size: calc(11px * var(--ui)); color: #9aa0b4; }
+  #cmdMenu .desc { display: block; font-size: calc(11px * var(--ui) * var(--text)); color: #c3c8d8; line-height: 1.45; white-space: normal; }
+  /* 技の数値の行（説明文の下。威力や届く範囲を、文とは別にそろえて出す） */
+  #cmdMenu .nums { display: block; font-size: calc(11px * var(--ui) * var(--text)); color: #8fd0ff; line-height: 1.45; white-space: normal; }
   #banner { position: absolute; left: 0; right: 0; top: 40%; z-index: 8; pointer-events: none; text-align: center; font-size: calc(26px * var(--ui)); font-weight: bold;
             padding: calc(10px * var(--ui)) 0; opacity: 0; }
   @keyframes bannerPass { 0% { opacity: 0; transform: translateX(-30%); } 20%,80% { opacity: 1; transform: translateX(0); } 100% { opacity: 0; transform: translateX(30%); } }
   #banner.show { animation: bannerPass var(--banner-ms) ease-out forwards; }
   /* 戦闘予測（盤面の外：左の列に味方側、右の列に相手側） */
-  .fc { display: none; border-radius: calc(8px * var(--ui)); padding: calc(8px * var(--ui)) calc(10px * var(--ui)); font-size: calc(13px * var(--ui)); line-height: 1.6; }
+  .fc { display: none; border-radius: calc(8px * var(--ui)); padding: calc(8px * var(--ui)) calc(10px * var(--ui)); font-size: calc(13px * var(--ui) * var(--text)); line-height: 1.6; }
   #fcAlly { background: rgba(40,90,170,.92); }
   #fcEnemy { background: rgba(170,40,50,.92); }
-  .fc .name { font-size: calc(15px * var(--ui)); font-weight: bold; }
+  .fc .name { font-size: calc(15px * var(--ui) * var(--text)); font-weight: bold; }
   .fc .big { font-size: calc(22px * var(--ui)); font-weight: bold; }
   .fc .bar { position: relative; height: calc(8px * var(--ui)); margin-top: calc(4px * var(--ui)); border-radius: calc(3px * var(--ui)); overflow: hidden; }
   .fc .bar div { position: absolute; top: 0; bottom: 0; }
   .fc .ko { color: #ffd84a; font-weight: bold; }
-  .fc .hint { margin-top: calc(6px * var(--ui)); font-size: calc(12px * var(--ui)); color: #ffe0e0; }
+  .fc .hint { margin-top: calc(6px * var(--ui)); font-size: calc(12px * var(--ui) * var(--text)); color: #ffe0e0; }
   .fc .hint button { margin-top: calc(4px * var(--ui)); width: 100%; }
   /* 大技のカットイン */
   #cutin { position: absolute; left: 0; right: 0; top: 50%; z-index: 8; pointer-events: none; display: flex; align-items: center; justify-content: center;
@@ -109,8 +111,8 @@
   /* ステージ選択のボタン（縦に並べる。スマホの盤面にも収まるよう少し詰める） */
   #stageButtons { display: flex; flex-direction: column; gap: calc(6px * var(--ui)); }
   #stageButtons button { padding: calc(8px * var(--ui)) calc(20px * var(--ui)); min-width: calc(240px * var(--ui)); }
-  .overlaySub { font-size: calc(13px * var(--ui)); color: #9aa0b4; }
-  #helpText { font-size: calc(13px * var(--ui)); line-height: 1.8; text-align: left; max-width: 90%; color: #cfd3e0; }
+  .overlaySub { font-size: calc(13px * var(--ui) * var(--text)); color: #9aa0b4; }
+  #helpText { font-size: calc(13px * var(--ui) * var(--text)); line-height: 1.8; text-align: left; max-width: 90%; color: #cfd3e0; }
   #debugLog { position: absolute; left: 0; top: 0; width: 60%; max-height: 50%; overflow-y: auto; z-index: 30; display: none;
               background: rgba(0,0,0,.8); color: #9f9; font: calc(11px * var(--ui))/1.4 monospace; padding: calc(4px * var(--ui)) calc(6px * var(--ui)); pointer-events: none; }
   /* ===== 物語の文章 ===== */
@@ -130,7 +132,7 @@
   #talkStandee { position: absolute; transform: translateX(-50%); }
   #talkBody { flex: 1 1 auto; padding: calc(10px * var(--ui)) calc(16px * var(--ui)); color: #e8e8ee; }
   #talkName { font-weight: bold; margin-bottom: calc(4px * var(--ui)); }
-  .storyHint { position: absolute; right: calc(16px * var(--ui)); bottom: calc(10px * var(--ui)); font-size: calc(12px * var(--ui)); color: #9aa0b4; visibility: hidden; }
+  .storyHint { position: absolute; right: calc(16px * var(--ui)); bottom: calc(10px * var(--ui)); font-size: calc(12px * var(--ui) * var(--text)); color: #9aa0b4; visibility: hidden; }
   .storySkip { position: absolute; right: calc(16px * var(--ui)); top: calc(16px * var(--ui)); z-index: 1; }
 </style>
 </head>
@@ -393,7 +395,12 @@ const TUTORIAL_ENEMIES = [                     // 敵の位置（ユニット狙
 const TUTORIAL_ENEMY_HP = 2;                   // 敵のHP（通常攻撃1回で倒れる）
 const GUIDE_PULSE_MS = 1000;                   // 案内のマスやボタンが点滅する周期
 const END_GLOW_PERIOD_MS = GUIDE_PULSE_MS;     // できることがないときにターン終了ボタンが光る周期（トレイの点滅とそろえる）
-const GUIDE_TEXT_FONT = 16;                    // 指示の文字の大きさ（px）
+const GUIDE_TEXT_FONT = 22;                    // 画面の上の案内（チュートリアル・その都度の案内）の文字の大きさ（px。UI_SCALE倍して使う）
+const GUIDE_TEXT_FONT_PORTRAIT = 14;           // 縦の画面での、画面の上の案内の文字の大きさ（px。UI_SCALE_PORTRAIT倍して使う）
+const GUIDE_GAP_PX = 12;                       // 画面の上の案内と、上のバー・ミニマップとのすき間（px）
+const GUIDE_MAX_WIDTH_RATE = 0.6;              // 画面の上の案内の、横幅の上限（画面の幅に対する比率）
+const GUIDE_MAX_WIDTH_RATE_PORTRAIT = 0.92;    // 縦の画面での、横幅の上限
+const TEXT_SCALE = 1.25;                       // 説明の文字全体にかける倍率（上のバー・左右の欄・コマンドメニュー・戦闘予測・遊び方）。ボタンや演出の文字にはかけない
 const GUIDE_LINE_WIDTH = 4;                    // 案内のマスの枠の太さ
 const GUIDE_MIN_ALPHA = 0.4;                   // 案内のマスの点滅で一番薄いときの濃さ（一番濃いときは1）
 // ステージの勝ち条件（STAGE_DEFS の winRule に書く）
@@ -439,8 +446,9 @@ const STORY_BG_COLOR = "rgba(8,9,12,0.97)";    // 暗い画面の色
 const TALK_BOX_HEIGHT_RATE = 0.2;              // 会話の枠の高さ（画面の高さに対する比率）
 const TALK_BOX_SIDE_RATE = 0.14;               // 会話の枠の左右のすき間（画面の幅に対する比率）
 const TALK_BOX_BOTTOM_PX = 24;                 // 会話の枠の下のすき間（px）
-const TALK_FONT_PX = 19;                       // 会話の文の文字の大きさ（px。UI_SCALE倍して使う）
-const TALK_NAME_FONT_PX = 15;                  // 会話の名前の文字の大きさ（px。UI_SCALE倍して使う）
+const TALK_FONT_PX = 22;                       // 会話の文の文字の大きさ（px。UI_SCALE倍して使う）
+const TALK_FONT_PX_PORTRAIT = 19;              // 縦の画面での、会話の文の文字の大きさ（px。UI_SCALE_PORTRAIT倍して使う。大きくすると枠からあふれるので、横の画面より小さい）
+const TALK_NAME_FONT_PX = 18;                  // 会話の名前の文字の大きさ（px。UI_SCALE倍して使う）
 const STORY_STANDEE_ENABLED = true;             // 文章と会話に立ち絵を出すか（false にすると、文字だけになる）
 const STORY_STANDEE_ROLE = "breaker";          // 暗い画面（ひとり語り）に出す立ち絵の役
 const STORY_STANDEE_HEIGHT_RATE = 0.3;         // 暗い画面の立ち絵の高さ（画面の高さに対する比率）
@@ -751,6 +759,9 @@ const KO_SHARD_MS = 450;         // 破片が飛び散って消えるまでの�
 const KO_SHARD_SHRINK_RATE = 0.5;// 破片が飛ぶ間に小さくなる割合（0.5 なら、最後は半分の大きさ）
 const KO_SHARD_SPIN = 4;         // 破片が飛ぶ間に回る量（ラジアン）
 const KO_TEXT = "撃破";          // 敵を倒したときに出す文字
+const FORECAST_KO_TEXT = KO_TEXT;   // 戦闘予測で、倒せる相手に付けるラベル（盤面に出す文字と同じ言葉にそろえる）
+const FORECAST_CONFIRM_TEXT_TOUCH = "同じ場所をもう一度タップで決定。やめるときは「取り消し」";              // 戦闘予測の下に出す、決め方とやめ方（タッチの画面）
+const FORECAST_CONFIRM_TEXT_MOUSE = "もう一度押すと決定。やめるときは「取り消し」（右クリック / Esc でもやめられる）";   // 同じ（マウスの画面）
 const KO_TEXT_MS = 900;          // その文字が出ている時間
 const KO_TEXT_FONT_RATE = 0.7;   // その文字の大きさ（1マスに対する割合）
 const KO_TEXT_OFFSET_RATE = 0.55;// その文字を、ダメージ数字よりどれだけ上に出すか（1マスに対する割合）
@@ -861,7 +872,10 @@ const GUIDE_POS = { y: 96 };                // チュートリアルの指示文
 const PANEL_WIDTH = 520;                // 左右の欄の幅（px）
 const CMD_MENU_OFFSET_CELLS = { x: 1, y: -1 };  // コマンドメニューの左下の角を、駒（味方を選んだときは味方、敵を押したときはその敵）のマスの右上の角からどれだけずらすか（マス単位。ズームで一緒に伸び縮みする。yは下がプラス）
 const CMD_MENU_EDGE_MARGIN = 16;         // 画面の端からこれだけ手前で、反対側（駒の左／下）へ回り込む（画面px）
-const CMD_MENU_WIDTH = 240;              // コマンドメニューの横幅（px。UI_SCALE倍とCMD_MENU_SCALE倍をして使う）
+const CMD_MENU_WIDTH = 300;              // コマンドメニューの横幅（px。UI_SCALE倍とCMD_MENU_SCALE倍をして使う）
+const CMD_MENU_TEXT_SCALE = 1.1;         // コマンドメニューの中の文字にかける倍率（TEXT_SCALE の代わり。メニューは CMD_MENU_SCALE でもう大きいので、控えめにする）
+const CMD_MENU_WIDTH_PORTRAIT = 300;     // 縦の画面でのコマンドメニューの横幅（px。UI_SCALE_PORTRAIT倍と CMD_MENU_SCALE_PORTRAIT 倍をして使う）
+const CMD_MENU_SCALE_PORTRAIT = 1.1;     // 縦の画面で、コマンドメニューだけにかける大きさの倍率（縦は画面がせまいので、横の画面より小さくする）
 const CMD_MENU_SCALE = 1.3;              // コマンドメニューだけにかける大きさの倍率（文字・余白・横幅。ほかの欄は変えない）
 
 // ----- 縦持ち用の画面（ウィンドウが縦長のときに使う） -----
@@ -1768,7 +1782,9 @@ function applyStoryLayout() {
   storyStandee.style.height = Math.min(layout.screen.h * STORY_STANDEE_HEIGHT_RATE, standeeMax) + "px";
   storyStandee.style.marginBottom = STORY_STANDEE_GAP_PX + "px";
   storyStandee.style.fontSize = (STORY_STANDEE_FALLBACK_FONT_PX * layout.uiScale) + "px";
-  $("talkText").style.fontSize = (TALK_FONT_PX * layout.uiScale) + "px";
+  let talkFont = TALK_FONT_PX;
+  if (layout.portrait) { talkFont = TALK_FONT_PX_PORTRAIT; }
+  $("talkText").style.fontSize = (talkFont * layout.uiScale) + "px";
   $("talkName").style.fontSize = (TALK_NAME_FONT_PX * layout.uiScale) + "px";
   $("storyHint").textContent = STORY_HINT_TEXT;
   $("talkHint").textContent = STORY_HINT_TEXT;
@@ -6206,33 +6222,91 @@ function applyGuideToButton(b, kind) {
 }
 
 // 技の説明文（数値は定数から作るので、調整値を変えると説明も変わる）
-function skillDescription(u, mode) {
-  if (u.role === "chaser") {
-    if (mode === "attack") {
-      if (CHASER_ATK_RANGE_MIN === CHASER_ATK_RANGE_MAX) {
-        return "ちょうど" + CHASER_ATK_RANGE_MAX + "マス先の敵に 威力" + CHASER_ATK + "（隣は撃てない）";
+// 技の説明。返すのは { text:何が起きるかの文, nums:数値の行（威力や届く範囲。なければ空） }
+// 書き方の決まり：
+//  ・text の1文目は、何が起きるかを文で書く。2文目は、おまけの効果か、気をつけること（条件があるなら条件を先に）
+//  ・数値は文から出して nums にそろえる（威力 → 届く範囲 の順）。数値は全部、定数から作る
+//  ・助詞を省かない。言葉は、案内・戦闘予測と同じものを使う
+const SKILL_NUMS_SEP = " ／ ";   // 数値の行の区切り
+// 数値の行を作る（空でないものだけを、区切りでつなぐ）
+function skillNums(parts) {
+  const shown = [];
+  for (const part of parts) {
+    if (part !== "") { shown.push(part); }
+  }
+  return shown.join(SKILL_NUMS_SEP);
+}
+// 役ごと・技ごとの説明を作る表（attack:通常攻撃 / small:小技 / big:大技）
+const SKILL_TEXT = {
+  breaker: {
+    attack: function () {
+      return { text: "となりの敵を攻撃する。", nums: skillNums(["威力" + ROLE_DEFS.breaker.atk, "となりのマス"]) };
+    },
+    small: function () {
+      return { text: "まっすぐビームを撃つ。途中にいる敵を、全部まとめて撃ち抜く。", nums: skillNums(["威力" + BIBEAM_DAMAGE, "上下左右の直線" + BIBEAM_RANGE + "マス"]) };
+    },
+    big: function () {
+      return { text: "太いビームを、壁か盤面の端まで撃つ。途中にいる敵を、全部まとめて撃ち抜く。", nums: skillNums(["威力" + BEAM_DAMAGE, "上下左右の直線、端まで"]) };
+    },
+  },
+  guard: {
+    attack: function () {
+      return { text: "となりの敵を攻撃する。", nums: skillNums(["威力" + ROLE_DEFS.guard.atk, "となりのマス"]) };
+    },
+    small: function () {
+      if (GUARD_SMALL_IS_CHARGE) {
+        return {
+          text: GUARD_CHARGE_DISTANCE + "マス突き進んで、道にいる敵をはね飛ばす。飛んだ敵が壁や駒にぶつかると、ダメージが増える。",
+          nums: skillNums(["威力" + GUARD_CHARGE_DAMAGE + "（ぶつかると+" + GUARD_CHARGE_BUMP_DAMAGE + "）", "敵を" + GUARD_CHARGE_KNOCKBACK + "マス飛ばす"]),
+        };
       }
-      return CHASER_ATK_RANGE_MIN + "〜" + CHASER_ATK_RANGE_MAX + "マス先の敵に 威力" + CHASER_ATK;
-    }
-    if (mode === "small") { return "直線" + CHASER_SHOT_RANGE + "マス貫通 威力" + CHASER_SHOT_DAMAGE + " 撃ったあと" + CHASER_AFTER_MOVE + "マス動ける"; }
-    return CHASE_BURST_TURNS + "ターンの間 追撃が" + CHASE_BURST_SHOTS + "発になる";
-  }
-  if (mode === "attack") {
-    return "隣の敵に 威力" + ROLE_DEFS[u.role].atk;
-  }
-  if (u.role === "breaker") {
-    if (mode === "small") { return "直線" + BIBEAM_RANGE + "マス貫通 威力" + BIBEAM_DAMAGE; }
-    return "向いた方向の壁か端まで貫通 威力" + BEAM_DAMAGE;
-  }
-  if (u.role === "guard") {
-    if (mode === "small" && GUARD_SMALL_IS_CHARGE) {
-      return GUARD_CHARGE_DISTANCE + "マス突進 道中の敵を" + GUARD_CHARGE_KNOCKBACK + "マス吹き飛ばす 威力" + GUARD_CHARGE_DAMAGE + "（ぶつかると+" + GUARD_CHARGE_BUMP_DAMAGE + "）";
-    }
-    if (mode === "small") { return "隣の敵を" + PUSH_DISTANCE + "マス押す 威力" + PUSH_DAMAGE; }
-    return "周囲" + BLAST_RADIUS + "マスを吹き飛ばす 威力" + BLAST_DAMAGE;
-  }
-  if (mode === "small") { return HEAL_RANGE + "マス以内の味方かパラボラを" + HEAL_AMOUNT + "回復"; }
-  return AREA_HEAL_RANGE + "マス以内を選び 周囲" + AREA_HEAL_RADIUS + "マスの味方とパラボラを" + AREA_HEAL_AMOUNT + "回復";
+      return { text: "となりの敵を、向こうへ押しやる。", nums: skillNums(["威力" + PUSH_DAMAGE, "敵を" + PUSH_DISTANCE + "マス押す"]) };
+    },
+    big: function () {
+      return { text: "まわりの敵を、まとめて外へ押しのける。囲まれたときに使おう。", nums: skillNums(["威力" + BLAST_DAMAGE, "まわり" + BLAST_RADIUS + "マス", "敵を" + BLAST_KNOCKBACK + "マス押す"]) };
+    },
+  },
+  chaser: {
+    attack: function () {
+      // 一番近い距離と一番遠い距離が同じなら「ちょうど○マス先」、ちがえば「○〜○マス先」
+      let reach = "ちょうど" + CHASER_ATK_RANGE_MAX + "マス先";
+      if (CHASER_ATK_RANGE_MIN !== CHASER_ATK_RANGE_MAX) {
+        reach = CHASER_ATK_RANGE_MIN + "〜" + CHASER_ATK_RANGE_MAX + "マス先";
+      }
+      let text = "少し離れた敵を撃つ。";
+      if (CHASER_ATK_RANGE_MIN > 1) { text += "となりにいる敵は撃てない。"; }
+      return { text: text, nums: skillNums(["威力" + CHASER_ATK, reach]) };
+    },
+    small: function () {
+      return { text: "まっすぐ撃って、そのあと少し動ける。撃ってから安全な場所へ逃げよう。", nums: skillNums(["威力" + CHASER_SHOT_DAMAGE, "直線" + CHASER_SHOT_RANGE + "マス", "撃ったあと" + CHASER_AFTER_MOVE + "マス動ける"]) };
+    },
+    big: function () {
+      return { text: "しばらくの間、追撃が" + CHASE_BURST_SHOTS + "発に増える。使ったターンから数える。", nums: skillNums([CHASE_BURST_TURNS + "ターンの間"]) };
+    },
+  },
+  support: {
+    attack: function () {
+      return { text: "となりの敵を攻撃する。", nums: skillNums(["威力" + ROLE_DEFS.support.atk, "となりのマス"]) };
+    },
+    small: function () {
+      return { text: "近くの味方かパラボラを1つ選んで、HPを回復する。", nums: skillNums(["回復" + HEAL_AMOUNT, HEAL_RANGE + "マス以内"]) };
+    },
+    big: function () {
+      return { text: "場所を選んで、そのまわりにいる味方とパラボラを、まとめて回復する。", nums: skillNums(["回復" + AREA_HEAL_AMOUNT, AREA_HEAL_RANGE + "マス以内を選ぶ", "まわり" + AREA_HEAL_RADIUS + "マス"]) };
+    },
+  },
+};
+// 待機の説明
+const WAIT_TEXT = "何もせず、今の場所で行動を終える。";
+// 小砲手の「追撃」（いつも働く効果）の説明。shots は1回の追撃の発数
+function chasePassiveText(shots) {
+  let amount = "威力" + CHASE_DAMAGE;
+  if (shots > 1) { amount += "×" + shots + "発"; }
+  return { text: "味方が攻撃を当てた敵が" + CHASE_RANGE + "マス以内にいると、一緒に撃つ。", nums: skillNums([amount]) };
+}
+// その味方の、その技の説明
+function skillText(u, mode) {
+  return SKILL_TEXT[u.role][mode]();
 }
 
 // ----- 上のバー（HUD） -----
@@ -6306,8 +6380,13 @@ function renderCommandMenu() {
     if (cost > 0) {
       html += '<span class="cost">' + cost + '</span>';
     }
+    // 説明文と、数値の行（待機は説明文だけ）
     if (kind !== "wait") {
-      html += '<span class="desc">' + skillDescription(u, kind) + '</span>';
+      const info = skillText(u, kind);
+      html += '<span class="desc">' + info.text + '</span>';
+      if (info.nums !== "") { html += '<span class="nums">' + info.nums + '</span>'; }
+    } else {
+      html += '<span class="desc">' + WAIT_TEXT + '</span>';
     }
     if (!enabled) {
       html += '<span class="desc">ゲージが足りない（あと' + (cost - u.gauge) + '）</span>';
@@ -6361,6 +6440,18 @@ function positionCommandMenu() {
   // （横はもう駒から離してあるので、縦は駒と同じ高さに重なってもよい）
   let top = cellTop + offY - h;
   top = Math.max(CMD_MENU_EDGE_MARGIN, Math.min(top, layout.screen.h - CMD_MENU_EDGE_MARGIN - h));
+  // 画面の上の案内が出ていて、横の位置が重なるときは、案内のすぐ下まで下げる（案内がメニューの文字を隠さないように）
+  // 下げると画面の下からはみ出すときは、下の端に寄せる
+  const guide = $("guide");
+  if (guide.style.display !== "none" && guide.offsetHeight > 0) {
+    // 案内は left:50% と translateX(-50%) で真ん中に置いてあるので、左の端は「真ん中 − 幅の半分」
+    const guideLeft = layout.screen.w / 2 - guide.offsetWidth / 2;
+    const guideRight = guideLeft + guide.offsetWidth;
+    const guideBottom = guide.offsetTop + guide.offsetHeight;
+    if (left < guideRight && left + w > guideLeft && top < guideBottom + GUIDE_GAP_PX) {
+      top = Math.min(guideBottom + GUIDE_GAP_PX, layout.screen.h - CMD_MENU_EDGE_MARGIN - h);
+    }
+  }
   menu.style.left = left + "px";
   menu.style.top = top + "px";
 }
@@ -6396,7 +6487,8 @@ function renderAllyInfo() {
   if (u.role === "chaser") {
     let shotCount = CHASE_NORMAL_SHOTS;
     if (u.burstTurns > 0) { shotCount = CHASE_BURST_SHOTS; }
-    passive = '追撃 味方が攻撃を当てた敵が' + CHASE_RANGE + 'マス以内なら -' + CHASE_DAMAGE + '×' + shotCount + '発<br>';
+    const chaseInfo = chasePassiveText(shotCount);
+    passive = '追撃：' + chaseInfo.text + '（' + chaseInfo.nums + '）<br>';
     if (u.burstTurns > 0) {
       passive += '連射 残り' + u.burstTurns + 'ターン<br>';
     }
@@ -6815,16 +6907,38 @@ function renderResult() {
 }
 
 // ----- チュートリアルの指示文 -----
+// 画面の上の案内の、文字の大きさと横幅の上限を入れる（横の画面と縦の画面でちがう）
+function applyGuideStyle(guide) {
+  let font = GUIDE_TEXT_FONT;
+  let widthRate = GUIDE_MAX_WIDTH_RATE;
+  if (layout.portrait) {
+    font = GUIDE_TEXT_FONT_PORTRAIT;
+    widthRate = GUIDE_MAX_WIDTH_RATE_PORTRAIT;
+  }
+  guide.style.fontSize = (font * layout.uiScale) + "px";
+  // 幅は文の長さに合わせ、上限をこえたら折り返す（left:50% で置いているので、幅を決めないと画面の半分までしか広がらない）
+  guide.style.width = "max-content";
+  guide.style.maxWidth = (layout.screen.w * widthRate) + "px";
+  // 縦の位置：決めた位置（layout.guide.y）に置く。ただし、上のバーやミニマップが下までのびているときは、そのすぐ下へずらして、重ならないようにする
+  let top = layout.guide.y;
+  for (const id of ["hud", "topRight"]) {
+    const box = $(id);
+    if (box.offsetHeight > 0) {
+      top = Math.max(top, box.offsetTop + box.offsetHeight + GUIDE_GAP_PX);
+    }
+  }
+  guide.style.top = top + "px";
+}
 function renderGuide() {
   const guide = $("guide");
   if (isGuided() && !isBusy() && tutorialText() !== "" && G.phase === "player") {
     guide.textContent = tutorialText();
-    guide.style.fontSize = GUIDE_TEXT_FONT + "px";
+    applyGuideStyle(guide);
     guide.style.display = "block";
   } else if (!isGuided() && !isBusy() && G.phase === "player" && currentHintText() !== "") {
     // その都度の案内（技が撃てる案内も、この表の1つ）
     guide.textContent = currentHintText();
-    guide.style.fontSize = GUIDE_TEXT_FONT + "px";
+    applyGuideStyle(guide);
     guide.style.display = "block";
   } else {
     guide.style.display = "none";
@@ -7035,9 +7149,9 @@ function hpBarHtml(r) {
 // 予測パネルの案内文
 function forecastHintText() {
   if (isTouchDevice()) {
-    return "もう一度タップで決定";
+    return FORECAST_CONFIRM_TEXT_TOUCH;
   }
-  return "もう一度押すと決定（右クリック / Esc で取り消し）";
+  return FORECAST_CONFIRM_TEXT_MOUSE;
 }
 
 // 戦闘予測を出しているか
@@ -7078,7 +7192,7 @@ function renderForecast() {
       right += '<div class="name">' + r.name + '　-' + r.amount + '</div>';
       right += 'HP ' + r.before + ' → ' + Math.max(0, r.after);
       if (r.after <= 0) {
-        right += '　<span class="ko">撃破</span>';
+        right += '　<span class="ko">' + FORECAST_KO_TEXT + '</span>';
       } else if (r.fly.bumped) {
         right += '<div>' + r.fly.moved + 'マス飛んでぶつかる（+' + GUARD_CHARGE_BUMP_DAMAGE + '）</div>';
       } else {
@@ -7097,7 +7211,7 @@ function renderForecast() {
     }
     right += 'HP ' + r.before + ' → ' + Math.max(0, r.after);
     if (!r.heal && r.after <= 0) {
-      right += '　<span class="ko">撃破</span>';
+      right += '　<span class="ko">' + FORECAST_KO_TEXT + '</span>';
     }
     right += hpBarHtml(r);
     if (r.push) {
@@ -7117,7 +7231,7 @@ function renderForecast() {
       if (r.after <= 0) { koCount++; }
     }
     right = '<div class="big">-' + fc.rows[0].amount + '</div>';
-    right += '<div class="name">命中 ' + hitCount + '体　<span class="ko">撃破 ' + koCount + '体</span></div>';
+    right += '<div class="name">命中 ' + hitCount + '体　<span class="ko">' + FORECAST_KO_TEXT + ' ' + koCount + '体</span></div>';
     if (baseRow) {
       right += '敵拠点 HP ' + baseRow.before + ' → ' + Math.max(0, baseRow.after);
       right += hpBarHtml(baseRow);
@@ -7148,7 +7262,7 @@ function renderForecast() {
     for (const e of chased) {
       right += '<div>' + ROLE_DEFS.chaser.name + 'の追撃 -' + e.total + '　' + e.name + ' HP ' + e.before + ' → ' + Math.max(0, e.after);
       if (e.after <= 0) {
-        right += '　<span class="ko">撃破</span>';
+        right += '　<span class="ko">' + FORECAST_KO_TEXT + '</span>';
       }
       right += '</div>';
     }
@@ -7200,9 +7314,19 @@ function applyLayout() {
   if (layout.portrait) { standee = STANDEE_SIZE_PORTRAIT; }
   root.setProperty("--standee-w", standee.w + "px");
   root.setProperty("--standee-h", standee.h + "px");
-  root.setProperty("--cmd-menu-w", (CMD_MENU_WIDTH * layout.uiScale * CMD_MENU_SCALE) + "px");
-  // コマンドメニューの中だけ、--ui（大きさの倍率）を CMD_MENU_SCALE 倍にする（文字や余白は calc(…* var(--ui)) で書いてあるため）
-  $("cmdMenu").style.setProperty("--ui", String(layout.uiScale * CMD_MENU_SCALE));
+  root.setProperty("--text", String(TEXT_SCALE));
+  // コマンドメニューの横幅と大きさの倍率は、横の画面と縦の画面でちがう
+  let cmdWidth = CMD_MENU_WIDTH;
+  let cmdScale = CMD_MENU_SCALE;
+  if (layout.portrait) {
+    cmdWidth = CMD_MENU_WIDTH_PORTRAIT;
+    cmdScale = CMD_MENU_SCALE_PORTRAIT;
+  }
+  root.setProperty("--cmd-menu-w", (cmdWidth * layout.uiScale * cmdScale) + "px");
+  // コマンドメニューの中だけ、--ui（大きさの倍率）を cmdScale 倍にする（文字や余白は calc(…* var(--ui)) で書いてあるため）
+  $("cmdMenu").style.setProperty("--ui", String(layout.uiScale * cmdScale));
+  // コマンドメニューの中の文字の倍率は、ほかの説明とは別の値にする
+  $("cmdMenu").style.setProperty("--text", String(CMD_MENU_TEXT_SCALE));
   root.setProperty("--concept-outside", CONCEPT_OUTSIDE_HEIGHT + "px");
   root.setProperty("--letterbox", LETTERBOX_COLOR);
   root.setProperty("--screen-bg", SCREEN_BG_COLOR);
