@@ -121,8 +121,11 @@
   /* 画面下の会話の枠（ステージの中の出来事）。盤面は見せたままで、画面全体を覆う透明の層がクリックを受ける */
   #talkLayer { position: absolute; inset: 0; z-index: 39; display: none; cursor: pointer; user-select: none; }
   #talkBox { position: absolute; box-sizing: border-box; display: flex; align-items: stretch; background: rgba(12,14,20,0.94); border: calc(2px * var(--ui)) solid #555b72; border-radius: calc(8px * var(--ui)); overflow: hidden; }
-  #talkFace { flex: 0 0 auto; display: flex; align-items: center; justify-content: center; font-weight: bold; color: #10131a; overflow: hidden; }
-  #talkFace img { width: 100%; height: 100%; object-fit: contain; }
+  /* 文章と会話の立ち絵（絵があれば絵、なければ色の付いた仮の枠）。大きさと位置はJSの定数から入れる */
+  .storyStandee { flex: 0 0 auto; display: none; align-items: center; justify-content: center; pointer-events: none; font-weight: bold; color: #10131a; box-sizing: border-box; }
+  .storyStandee img { height: 100%; width: auto; display: block; }
+  #storyStandee { align-self: center; }
+  #talkStandee { position: absolute; transform: translateX(-50%); }
   #talkBody { flex: 1 1 auto; padding: calc(10px * var(--ui)) calc(16px * var(--ui)); color: #e8e8ee; }
   #talkName { font-weight: bold; margin-bottom: calc(4px * var(--ui)); }
   .storyHint { position: absolute; right: calc(16px * var(--ui)); bottom: calc(10px * var(--ui)); font-size: calc(12px * var(--ui)); color: #9aa0b4; visibility: hidden; }
@@ -186,14 +189,15 @@
   <button id="btnEnd">ターン終了</button>
   <!-- 物語の文章：暗い画面いっぱいの文章 -->
   <div id="storyScreen">
+    <div class="storyStandee" id="storyStandee"></div>
     <div id="storyLines"></div>
     <div class="storyHint" id="storyHint"></div>
     <button class="storySkip" id="btnStorySkip"></button>
   </div>
   <!-- 物語の文章：画面下の会話の枠 -->
   <div id="talkLayer">
+    <div class="storyStandee" id="talkStandee"></div>
     <div id="talkBox">
-      <div id="talkFace"></div>
       <div id="talkBody"><div id="talkName"></div><div id="talkText"></div></div>
       <div class="storyHint" id="talkHint"></div>
     </div>
@@ -415,6 +419,10 @@ const STORY_LINE_GAP_PX = 16;                  // 暗い画面の、文と文の
 const STORY_LINE_HEIGHT = 1.7;                 // 暗い画面の行の高さ（文字の大きさに対する比率。1つの文が折り返したときの行の間）
 const STORY_WIDTH_RATE = 0.62;                 // 暗い画面の文章の幅（画面の幅に対する比率）
 const STORY_PAGE_LINES = 8;                    // 暗い画面に同時に出す文の数（これを超えたら、画面を消して続きを出す）
+// 縦画面は横幅がせまく、文が何行にも折り返すので、文字を小さめに、幅を広めに、同時に出す文を少なめにする
+const STORY_FONT_PX_PORTRAIT = 16;             // 縦画面の、暗い画面の文字の大きさ（px。UI_SCALE_PORTRAIT倍して使う）
+const STORY_WIDTH_RATE_PORTRAIT = 0.86;        // 縦画面の、暗い画面の文章の幅（画面の幅に対する比率）
+const STORY_PAGE_LINES_PORTRAIT = 4;           // 縦画面の、暗い画面に同時に出す文の数
 const STORY_CHAR_MS = 28;                      // 1文字が出る時間（0 で一度に全部出す）
 const STORY_FADE_MS = 400;                     // 暗い画面が出入りする時間
 const STORY_BG_COLOR = "rgba(8,9,12,0.97)";    // 暗い画面の色
@@ -423,7 +431,20 @@ const TALK_BOX_SIDE_RATE = 0.14;               // 会話の枠の左右のすき
 const TALK_BOX_BOTTOM_PX = 24;                 // 会話の枠の下のすき間（px）
 const TALK_FONT_PX = 19;                       // 会話の文の文字の大きさ（px。UI_SCALE倍して使う）
 const TALK_NAME_FONT_PX = 15;                  // 会話の名前の文字の大きさ（px。UI_SCALE倍して使う）
-const TALK_FACE_FONT_PX = 40;                  // 立ち絵がない役の、顔の代わりに出す文字の大きさ（px。UI_SCALE倍して使う）
+const STORY_STANDEE_ENABLED = true;             // 文章と会話に立ち絵を出すか（false にすると、文字だけになる）
+const STORY_STANDEE_ROLE = "breaker";          // 暗い画面（ひとり語り）に出す立ち絵の役
+const STORY_STANDEE_HEIGHT_RATE = 0.3;         // 暗い画面の立ち絵の高さ（画面の高さに対する比率）
+const STORY_STANDEE_GAP_PX = 28;               // 暗い画面の立ち絵と、文章とのすき間（px）
+const TALK_STANDEE_HEIGHT_RATE = 0.5;          // 会話の立ち絵の高さ（画面の高さに対する比率）
+const TALK_STANDEE_GAP_PX = 0;                 // 会話の立ち絵の足元と、会話の枠とのすき間（px）
+const STORY_STANDEE_MAX_WIDTH_RATE = 0.5;      // 立ち絵の大きさの上限（画面の幅に対する比率）。縦画面で、立ち絵が横にはみ出さないようにする
+// 会話の立ち絵の置き方（役ごと）。xRate：立ち絵の真ん中の横の位置（画面の幅に対する比率）。flip：絵を左右に裏返すか
+const TALK_STANDEE_PLACE = {
+  breaker: { xRate: 0.3, flip: false },   // 砲手（ホウシュ）は左寄り
+  guard:   { xRate: 0.7, flip: false },   // 盾役（タテ）は右寄り
+  chaser:  { xRate: 0.7, flip: false },   // 小砲手（コホウ）は右寄り
+};
+const STORY_STANDEE_FALLBACK_FONT_PX = 40;     // 立ち絵の絵がない役の、仮の枠に出す文字の大きさ（px。UI_SCALE倍して使う）
 const STORY_HINT_TEXT = "クリックで進む";      // 文が出きったときに右下へ出す案内
 const STORY_SKIP_TEXT = "スキップ";            // 飛ばすボタンの文字
 // 文章の出し方
@@ -743,6 +764,7 @@ const STANDEE_GAP = 12;                             // 立ち絵と、その下�
 const STANDEE_IMAGES = {
   breaker: "images/breaker.svg",   // 砲手（仮の絵。本番の絵ができたら同じ名前で差し替える）
   guard: "images/guard.svg",       // 盾役
+  chaser: "images/chaser.svg",     // 小砲手（仮の絵。小さい大砲を抱えて、少し身を縮めている）
   support: "images/support.svg",   // 薬師
   U: "images/U.svg",               // 敵（ユニット狙い）
   P: "images/P.svg",               // 敵（パラボラ狙い）
@@ -1371,6 +1393,7 @@ function playStory(key, onDone) {
   }
   story = { key: key, scene: scene, index: 0, pageStart: 0, lineStart: realMs(), full: false, named: named, onDone: onDone, shownEl: null, restEl: null, shownCount: -1 };
   showStoryDom();
+  refreshUIIfReady();   // 戦闘用の立ち絵を消す
 }
 // 文章が出ているか
 function storyActive() {
@@ -1434,6 +1457,34 @@ function makeStoryLineSpans(parent) {
   story.restEl = rest;
   story.shownCount = -1;
 }
+// 文章用の立ち絵を、入れ物 box に出す（絵があれば絵、なければ役の色の枠に駒の文字）。role が空なら消す
+// 同じ役が続けて出るときは、作り直さない
+function showStoryStandee(box, role, flip) {
+  if (!STORY_STANDEE_ENABLED || !role) {
+    box.style.display = "none";
+    box.dataset.role = "";
+    return;
+  }
+  box.style.display = "flex";
+  if (box.dataset.role === role) { return; }
+  box.dataset.role = role;
+  const rd = ROLE_DEFS[role];
+  box.innerHTML = "";
+  if (STANDEE_IMAGES[role]) {
+    box.style.background = "none";
+    box.style.width = "auto";
+    const img = document.createElement("img");
+    img.setAttribute("alt", "");
+    img.setAttribute("src", STANDEE_IMAGES[role]);
+    if (flip) { img.style.transform = "scaleX(-1)"; }
+    box.appendChild(img);
+  } else {
+    // 絵がない役は、高さの半分の幅の枠にする
+    box.style.background = rd.color;
+    box.style.width = (parseFloat(box.style.height) / 2) + "px";
+    box.textContent = rd.label;
+  }
+}
 // 今の場面の、今の文までを画面に作る
 function renderStory() {
   if (!story) { return; }
@@ -1442,7 +1493,8 @@ function renderStory() {
   // この文で名前が付く役は、ここから名前で出る
   if (line.names) { story.named.add(line.names); }
   if (story.scene.kind === STORY_KIND.screen) {
-    // 暗い画面：画面の先頭の文から今の文までを、上から並べる
+    // 暗い画面：文章の上の真ん中に、ひとり語りをする役の立ち絵。その下に、画面の先頭の文から今の文までを上から並べる
+    showStoryStandee($("storyStandee"), STORY_STANDEE_ROLE, false);
     const box = $("storyLines");
     box.innerHTML = "";
     for (let i = story.pageStart; i <= story.index; i++) {
@@ -1456,20 +1508,12 @@ function renderStory() {
       }
     }
   } else {
-    // 会話の枠：しゃべる役の顔（立ち絵があれば絵、なければ駒の文字）と名前、その下に文
+    // 会話の枠：枠のすぐ上に、しゃべる役の立ち絵（役ごとの横の位置に立たせる）。枠の中は名前と、その下に文
     const rd = ROLE_DEFS[line.who];
-    const face = $("talkFace");
-    face.innerHTML = "";
-    if (STANDEE_IMAGES[line.who]) {
-      face.style.background = "none";
-      const img = document.createElement("img");
-      img.setAttribute("alt", "");
-      img.setAttribute("src", STANDEE_IMAGES[line.who]);
-      face.appendChild(img);
-    } else {
-      face.style.background = rd.color;
-      face.textContent = rd.label;
-    }
+    const place = TALK_STANDEE_PLACE[line.who];
+    const standee = $("talkStandee");
+    standee.style.left = (layout.screen.w * place.xRate) + "px";
+    showStoryStandee(standee, line.who, place.flip);
     $("talkName").textContent = storySpeakerName(line.who);
     $("talkName").style.color = rd.color;
     const text = $("talkText");
@@ -1515,10 +1559,15 @@ function advanceStory() {
   story.full = false;
   story.lineStart = realMs();
   // 暗い画面がいっぱいになったら、画面を消して続きを先頭から出す
-  if (story.scene.kind === STORY_KIND.screen && story.index - story.pageStart >= STORY_PAGE_LINES) {
+  if (story.scene.kind === STORY_KIND.screen && story.index - story.pageStart >= storyPageLines()) {
     story.pageStart = story.index;
   }
   renderStory();
+}
+// 暗い画面に同時に出す文の数（横画面と縦画面でちがう）
+function storyPageLines() {
+  if (layout.portrait) { return STORY_PAGE_LINES_PORTRAIT; }
+  return STORY_PAGE_LINES;
 }
 // 場面を終える（層を消して、続きの処理を呼ぶ）
 function finishStory() {
@@ -1539,8 +1588,15 @@ function applyStoryLayout() {
   screen.style.background = STORY_BG_COLOR;
   screen.style.transition = "opacity " + STORY_FADE_MS + "ms linear";
   const linesBox = $("storyLines");
-  linesBox.style.width = (layout.screen.w * STORY_WIDTH_RATE) + "px";
-  linesBox.style.fontSize = (STORY_FONT_PX * layout.uiScale) + "px";
+  // 暗い画面の文字の大きさと幅は、横画面と縦画面でちがう
+  let storyFont = STORY_FONT_PX;
+  let storyWidth = STORY_WIDTH_RATE;
+  if (layout.portrait) {
+    storyFont = STORY_FONT_PX_PORTRAIT;
+    storyWidth = STORY_WIDTH_RATE_PORTRAIT;
+  }
+  linesBox.style.width = (layout.screen.w * storyWidth) + "px";
+  linesBox.style.fontSize = (storyFont * layout.uiScale) + "px";
   linesBox.style.lineHeight = String(STORY_LINE_HEIGHT);
   const boxH = layout.screen.h * TALK_BOX_HEIGHT_RATE;
   const box = $("talkBox");
@@ -1548,8 +1604,18 @@ function applyStoryLayout() {
   box.style.right = (layout.screen.w * TALK_BOX_SIDE_RATE) + "px";
   box.style.bottom = TALK_BOX_BOTTOM_PX + "px";
   box.style.height = boxH + "px";
-  $("talkFace").style.width = boxH + "px";   // 顔の場所は、枠の高さと同じ大きさの四角
-  $("talkFace").style.fontSize = (TALK_FACE_FONT_PX * layout.uiScale) + "px";
+  // 会話の立ち絵：足元を、会話の枠の上の辺に合わせる
+  const talkStandee = $("talkStandee");
+  // 立ち絵はほぼ正方形の絵なので、高さを「画面の幅 × 上限の比率」までにおさえると、横にもはみ出さない
+  const standeeMax = layout.screen.w * STORY_STANDEE_MAX_WIDTH_RATE;
+  talkStandee.style.height = Math.min(layout.screen.h * TALK_STANDEE_HEIGHT_RATE, standeeMax) + "px";
+  talkStandee.style.bottom = (TALK_BOX_BOTTOM_PX + boxH + TALK_STANDEE_GAP_PX) + "px";
+  talkStandee.style.fontSize = (STORY_STANDEE_FALLBACK_FONT_PX * layout.uiScale) + "px";
+  // 暗い画面の立ち絵：文章の上に置く
+  const storyStandee = $("storyStandee");
+  storyStandee.style.height = Math.min(layout.screen.h * STORY_STANDEE_HEIGHT_RATE, standeeMax) + "px";
+  storyStandee.style.marginBottom = STORY_STANDEE_GAP_PX + "px";
+  storyStandee.style.fontSize = (STORY_STANDEE_FALLBACK_FONT_PX * layout.uiScale) + "px";
   $("talkText").style.fontSize = (TALK_FONT_PX * layout.uiScale) + "px";
   $("talkName").style.fontSize = (TALK_NAME_FONT_PX * layout.uiScale) + "px";
   $("storyHint").textContent = STORY_HINT_TEXT;
@@ -5889,6 +5955,12 @@ function enemyInfoRef() {
 // ----- 立ち絵 -----
 // 左：選んでいる味方。右：右の欄に出ている敵（予測中はその相手の敵）。拠点とパラボラは出さない
 function renderStandees() {
+  // 文章が出ている間は、戦闘用の左右の立ち絵を出さない（文章用の立ち絵と重なるため）
+  if (story) {
+    showStandee($("standeeAlly"), null, COLORS.standeeAlly);
+    showStandee($("standeeEnemy"), null, COLORS.standeeEnemy);
+    return;
+  }
   // 攻撃の演出中は、攻撃した側とされた側の立ち絵を出し続ける（HPが0になったら倒れる演出）
   if (actionStandee) {
     let a = null;
