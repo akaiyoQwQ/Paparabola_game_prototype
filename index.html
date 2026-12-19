@@ -444,6 +444,21 @@ const TALK_STANDEE_PLACE = {
   guard:   { xRate: 0.7, flip: false },   // 盾役（タテ）は右寄り
   chaser:  { xRate: 0.7, flip: false },   // 小砲手（コホウ）は右寄り
 };
+// ----- 文章と会話の立ち絵の動き（絵は差し替えず、立ち絵そのものを上下左右に動かす） -----
+const STORY_MOTION_ENABLED = true;             // 立ち絵を動かすか（false にすると、立ったまま動かない）
+const STANDEE_ENTER_MS = 300;                  // 出てきたときに、1回跳ねる時間
+const STANDEE_ENTER_HOP_PX = 36;               // 出てきたときに跳ねる高さ（px）
+const STANDEE_TALK_BOB_MS = 240;               // 話している間（文字が出ている間）に、1回弾む時間
+const STANDEE_TALK_BOB_PX = 12;                // 話している間に弾む高さ（px）
+const STANDEE_SHAKE_MS = 90;                   // 震える役が、左右に1往復する時間
+const STANDEE_NARRATE_HOP_MS = 260;            // 暗い画面で、新しい文が出るたびに1回跳ねる時間
+const STANDEE_NARRATE_HOP_PX = 14;             // 暗い画面で、新しい文が出るたびに跳ねる高さ（px）
+// 役ごとの動きのくせ（人柄）。enter：出てきたときの跳ねの倍率 / bob：話している間の弾みの高さの倍率 / period：弾む時間の倍率（大きいほどゆっくり） / shakePx：話している間に左右へ震える幅（px。0 は震えない）
+const STANDEE_MOTION_STYLE = {
+  breaker: { enter: 0.7, bob: 0.6, period: 1.5, shakePx: 0 },   // ホウシュ：ゆっくり小さく
+  guard:   { enter: 1.4, bob: 0,   period: 1,   shakePx: 0 },   // タテ：最初だけ大きく踏みこんで、あとは動かない
+  chaser:  { enter: 0.8, bob: 0.5, period: 0.5, shakePx: 3 },   // コホウ：細かく小刻みに震える
+};
 const STORY_STANDEE_FALLBACK_FONT_PX = 40;     // 立ち絵の絵がない役の、仮の枠に出す文字の大きさ（px。UI_SCALE倍して使う）
 const STORY_HINT_TEXT = "クリックで進む";      // 文が出きったときに右下へ出す案内
 const STORY_SKIP_TEXT = "スキップ";            // 飛ばすボタンの文字
@@ -1358,6 +1373,7 @@ function resetTransient() {
 // =====================================================================
 let story = null;               // 出している場面 { key, scene, index:今の文, pageStart:画面の先頭の文, lineStart:今の文を出し始めた本当の時刻, full:今の文を全部出すか, named:名前が付いた役, onDone, shownEl, restEl, shownCount }
 const storySeen = new Set();    // もう出した場面の名前（やり直しでは出さない。選択画面や「次へ」から始めると、そのステージの分を消す）
+let storyStandeeMove = null;    // 今動かしている立ち絵 { el:動かす絵, role:役, flip:左右に裏返すか, enterAt:出てきた本当の時刻 }（絵がない役は動かさないので null）
 let storyFadeToken = 0;         // 暗い画面を消す予約の番号（消える前に次の暗い画面が出たら、予約を取り消す）
 
 // ステージの表の story から、場面の名前を取る（なければ空）
@@ -1410,6 +1426,9 @@ function storySpeakerName(role) {
 function showStoryDom() {
   const screen = $("storyScreen");
   const talk = $("talkLayer");
+  // 場面が変わったら、同じ役でも立ち絵を出し直す（出てきたときの跳ねをやり直す）
+  $("storyStandee").dataset.role = "";
+  $("talkStandee").dataset.role = "";
   if (story.scene.kind === STORY_KIND.screen) {
     storyFadeToken++;   // 消す予約があれば取り消す
     const token = storyFadeToken;
@@ -1442,6 +1461,7 @@ function hideStoryDom() {
 // 文章をすぐ消す（ステージを始め直すとき。onDone は呼ばない）
 function closeStoryNow() {
   story = null;
+  storyStandeeMove = null;
   storyFadeToken++;
   $("talkLayer").style.display = "none";
   $("storyScreen").style.display = "none";
@@ -1463,11 +1483,13 @@ function showStoryStandee(box, role, flip) {
   if (!STORY_STANDEE_ENABLED || !role) {
     box.style.display = "none";
     box.dataset.role = "";
+    storyStandeeMove = null;
     return;
   }
   box.style.display = "flex";
   if (box.dataset.role === role) { return; }
   box.dataset.role = role;
+  storyStandeeMove = null;
   const rd = ROLE_DEFS[role];
   box.innerHTML = "";
   if (STANDEE_IMAGES[role]) {
@@ -1478,6 +1500,8 @@ function showStoryStandee(box, role, flip) {
     img.setAttribute("src", STANDEE_IMAGES[role]);
     if (flip) { img.style.transform = "scaleX(-1)"; }
     box.appendChild(img);
+    // ここから、この絵を動かす（出てきた時刻を覚えておく）
+    storyStandeeMove = { el: img, role: role, flip: flip, enterAt: realMs() };
   } else {
     // 絵がない役は、高さの半分の幅の枠にする
     box.style.background = rd.color;
@@ -1542,12 +1566,55 @@ function tickStory() {
   $("storyHint").style.visibility = hint;
   $("talkHint").style.visibility = hint;
 }
+// 今の文の文字が出きるまでの時間（出し始めてから。途中で全部出したときは、そこまでの時間）
+function storyTypeEndMs() {
+  const full = story.scene.lines[story.index].text.length * STORY_CHAR_MS;
+  if (story.full && story.fullAt) {
+    return Math.min(full, Math.max(0, story.fullAt - story.lineStart));
+  }
+  return full;
+}
+// 立ち絵の今のずれ { x, y }（px。y は上がマイナス）。now は本当の時刻
+//  ・出てきたとき：1回跳ねる
+//  ・会話：文字が出ている間だけ弾む（役によっては左右に震える）。文字が出きったら、その弾みを終えたところで止まる
+//  ・暗い画面：新しい文が出るたびに1回跳ねる（最初の文は、出てきたときの跳ねがあるので跳ねない）
+function storyStandeeOffset(now) {
+  const off = { x: 0, y: 0 };
+  if (!STORY_MOTION_ENABLED || !story || !storyStandeeMove) { return off; }
+  const style = STANDEE_MOTION_STYLE[storyStandeeMove.role];
+  const sinceEnter = now - storyStandeeMove.enterAt;
+  if (sinceEnter >= 0 && sinceEnter < STANDEE_ENTER_MS) {
+    off.y -= STANDEE_ENTER_HOP_PX * style.enter * Math.sin(Math.PI * sinceEnter / STANDEE_ENTER_MS);
+  }
+  const t = now - story.lineStart;
+  if (story.scene.kind === STORY_KIND.talk) {
+    // 弾みは、文字が出きったあと、今の1回を終えたところで止める
+    const period = STANDEE_TALK_BOB_MS * style.period;
+    const stopAt = Math.ceil(storyTypeEndMs() / period) * period;
+    if (t >= 0 && t < stopAt) {
+      off.y -= STANDEE_TALK_BOB_PX * style.bob * Math.abs(Math.sin(Math.PI * t / period));
+      off.x += style.shakePx * Math.sin(2 * Math.PI * t / STANDEE_SHAKE_MS);
+    }
+  } else if (story.index > 0 && t >= 0 && t < STANDEE_NARRATE_HOP_MS) {
+    off.y -= STANDEE_NARRATE_HOP_PX * Math.sin(Math.PI * t / STANDEE_NARRATE_HOP_MS);
+  }
+  return off;
+}
+// 毎フレーム：立ち絵を、今のずれの位置へ動かす
+function tickStoryMotion() {
+  if (!story || !storyStandeeMove) { return; }
+  const off = storyStandeeOffset(realMs());
+  let transform = "translate(" + off.x.toFixed(1) + "px," + off.y.toFixed(1) + "px)";
+  if (storyStandeeMove.flip) { transform += " scaleX(-1)"; }
+  storyStandeeMove.el.style.transform = transform;
+}
 // クリックで進める：文が出ている途中なら全部出す。出きっていたら次の文へ。最後の文なら場面を終える
 function advanceStory() {
   if (!story) { return; }
   const lines = story.scene.lines;
   if (storyLineChars() < lines[story.index].text.length) {
     story.full = true;
+    story.fullAt = realMs();   // 途中で全部出した時刻（弾みを、ここで切り上げる）
     tickStory();
     return;
   }
@@ -1557,6 +1624,7 @@ function advanceStory() {
   }
   story.index++;
   story.full = false;
+  story.fullAt = 0;
   story.lineStart = realMs();
   // 暗い画面がいっぱいになったら、画面を消して続きを先頭から出す
   if (story.scene.kind === STORY_KIND.screen && story.index - story.pageStart >= storyPageLines()) {
@@ -6878,6 +6946,7 @@ function loop() {
     refreshUIIfReady();
   }
   tickStory();
+  tickStoryMotion();
   storyEventTick();
   autoEndTick();
   edgeScroll();
